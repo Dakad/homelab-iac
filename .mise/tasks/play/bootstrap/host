@@ -7,4 +7,4 @@ set -euo pipefail
 # `--tags bootstrap` parses fine but never filters plays, so it runs every play
 # and fails on the experimental laptops. `--limit rpis` filters HOSTS, and since
 # the bootstrap play is the only one targeting the [rpi] group, it isolates it.
-ansible-playbook --limit rpis --tags bootstrap playbooks/bootstrap.yml
+ansible-playbook --tags bootstrap playbooks/bootstrap.yml

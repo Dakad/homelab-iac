@@ -48,7 +48,7 @@ run = "./.mise/tasks/play/bootstrap/host"
 alias = "ansible:bootstrap:host"
 
 [tasks."play:apt"]
-description = "Run the apt/pkg play (install/upgrade htop) on the managed [rpi] group"
+description = "Run the apt/pkg play (install/upgrade htop) on the managed [rpis] group"
 # Runs playbooks/update.yml (hosts: rpis). The playbook is split into 3 files so
 # each task targets exactly one play — no tag filtering (the mise ansible-core
 # 2.22.0 build has a broken play-level tag filter). --limit rpis keeps the
@@ -66,7 +66,7 @@ alias = "ansible:update"
 
 [tasks."play:full"]
 description = "Run the full playbook (all plays)"
-run = "ansible-playbook playbooks/update.yml"
+run = "ansible-playbook playbooks/all.yml"
 alias = "ansible:full"
 
 [tasks."play:facts"]
