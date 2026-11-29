@@ -1,6 +1,10 @@
 ---
-# Runs all three plays sequentially: bootstrap, update.
+# Runs all plays sequentially: bootstrap, update, ...
 - name: "bootstrap.yml"
   import_playbook: bootstrap.yml
 - name: "update.yml"
   import_playbook: update.yml
+- name: "duckdns"
+  import_playbook: "01-duckdns.yml"
+- name: "corvus"
+  import_playbook: "corvus.yaml"
