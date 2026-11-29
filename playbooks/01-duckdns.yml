@@ -2,13 +2,20 @@
 # ============================================================================
 # DuckDNS dynamic DNS updater on rasphermes.
 #
-
+# Installs the updater script, renders a cron.d entry (hourly), and prepares the env directory. The DuckDNS TOKEN is a secret: it lives in a VAULT-ENCRYPTED vars file (group_vars/all/duckdns.yml.vault) and is written by
+# this playbook to the local file /etc/duckdns/duckdns.env (mode 0600). The vault password is pulled from the macOS keychain via bin/vault-pass.sh, so
+# the token is NEVER committed to git. Register your DuckDNS account once, grab the token, then unlock the vault and run:
+#   ansible-vault edit group_vars/all/duckdns.yml.vault
+#     (content: DUCKDNS_TOKEN=<your-token> ; DUCKDNS_SUBDOMAIN=<sub>.duckdns.org)
+# See docs/edge-corvus.md for the API.
 # ============================================================================
 
 - hosts: rasphermes.home
   become: true
   gather_facts: true
   name: Install & schedule DuckDNS updater
+  vars_files:
+    - ../group_vars/all/duckdns.yml.vault
 
   vars:
     # Where the updater script lives (must be on PATH so cron can find it).
@@ -32,12 +39,6 @@
         group: root
         mode: "0755"
 
-    # ---------------------------------------------------------------------
-    # 2. Prepare the env dir + env file. We only ensure the dir + an empty
-    #    env file exist here. If the file is still empty, the updater script
-    #    errors out cleanly (and the cron logs the failure) — it never runs
-    #    without a token.
-    # ---------------------------------------------------------------------
     - name: Ensure the DuckDNS env directory exists
       file:
         path: "{{ DUCKDNS_ENV_DIR }}"
@@ -46,13 +47,15 @@
         group: root
         mode: "0755"
 
-    - name: Ensure the DuckDNS token env file exists
-      file:
-        path: "{{ DUCKDNS_ENV_FILE }}"
-        state: touch
+    - name: Write the DuckDNS token env file (from vault)
+      copy:
+        dest: "{{ DUCKDNS_ENV_FILE }}"
         owner: ansible
-        group: ansible
+        group: root
         mode: "0600"
+        content: |
+          DUCKDNS_TOKEN={{ DUCKDNS_TOKEN }}
+          DUCKDNS_SUBDOMAIN={{ DUCKDNS_SUBDOMAIN }}
 
     # ---------------------------------------------------------------------
     # 3. Render the cron.d entry (idempotent — overwrites if present).
