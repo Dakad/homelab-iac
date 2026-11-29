@@ -2,11 +2,7 @@
 # ============================================================================
 # DuckDNS dynamic DNS updater on rasphermes.
 #
-# Installs the updater script, renders a cron.d entry (hourly), and prepares
-# the env directory. The DuckDNS TOKEN is a secret: it lives in a LOCAL file
-# on the Pi (/etc/duckdns/duckdns.env) and is NEVER created by this playbook
-# nor committed to git. Register the DuckDNS account once, grab the token, and
-# write it to that file yourself. See docs/edge-corvus.md for the API.
+
 # ============================================================================
 
 - hosts: rasphermes.home
@@ -30,15 +26,15 @@
     # ---------------------------------------------------------------------
     - name: Install the DuckDNS updater script to /usr/local/bin
       copy:
-        src: scripts/duckdns_update.sh
+        src: ../scripts/duckdns_update.sh
         dest: "{{ DUCKDNS_BIN }}"
         owner: root
         group: root
         mode: "0755"
 
     # ---------------------------------------------------------------------
-    # 2. Prepare the env dir. The token file is written locally by the user;
-    #    we only ensure the dir exists here. If the file is absent, the script
+    # 2. Prepare the env dir + env file. We only ensure the dir + an empty
+    #    env file exist here. If the file is still empty, the updater script
     #    errors out cleanly (and the cron logs the failure) — it never runs
     #    without a token.
     # ---------------------------------------------------------------------
@@ -50,17 +46,13 @@
         group: root
         mode: "0755"
 
-    - name: Warn if the token env file is missing
-      assert:
-        that:
-          - lookup("file", "{{ DUCKDNS_ENV_FILE }}", errors="skip") is not none
-        fail_msg: |
-          DuckDNS token not found at {{ DUCKDNS_ENV_FILE }}.
-          Register your DuckDNS account, then create that file with:
-            DUCKDNS_TOKEN=<your-token>
-            DUCKDNS_SUBDOMAIN=<your-subdomain>
-          (source: docs/edge-corvus.md, "DuckDNS API" section.)
-        success_msg: "DuckDNS token env file present"
+    - name: Ensure the DuckDNS token env file exists
+      file:
+        path: "{{ DUCKDNS_ENV_FILE }}"
+        state: touch
+        owner: ansible
+        group: ansible
+        mode: "0600"
 
     # ---------------------------------------------------------------------
     # 3. Render the cron.d entry (idempotent — overwrites if present).
@@ -69,7 +61,7 @@
     # ---------------------------------------------------------------------
     - name: Render the DuckDNS cron.d entry
       copy:
-        src: cron/duckdns.cron.j2
+        src: ../files/cron/duckdns.cron.j2
         dest: "{{ DUCKDNS_CRON_FILE }}"
         owner: root
         group: root
@@ -79,6 +71,7 @@
     # 4. Make cron pick up the new file.
     # ---------------------------------------------------------------------
     - name: Reload cron daemon
-      cron:
-        reload: true
-      # 'reload: true' without a specific task just re-reads /etc/cron.d
+      service:
+        name: cron
+        state: restarted
+      # Restarting re-reads /etc/cron.d and picks up the new entry.
