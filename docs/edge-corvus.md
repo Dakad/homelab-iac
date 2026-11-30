@@ -44,7 +44,7 @@ Docker images move (tag `latest` changes). If Ansible tried to `podman pull` and
 - **Ansible** owns the _declarative_ config: Podman volume + ownership + the container's ports/env/user.
 - **Podman** owns the _runtime_: pull the image, apply the container config, upgrade.
 
-That's why the playbook (`playbooks/corvus.yml`) uses the `containers.podman` modules:
+That's why the playbook (`playbooks/02-corvus.yml`) uses the `containers.podman` modules:
 
 1. installs `podman` and the `containers.podman` collection if not present,
 2. creates the `app_data` volume and `chown`s it to the container's user (`10001`),
@@ -90,14 +90,14 @@ Corvus configures itself in the console (`:9443`). To forward a domain:
 
 ## Playbook order (dependency)
 
-Corvus depends on the DuckDNS play. Ansible has no native "play B is a prerequisite of play A" between separate files, so corvus.yml runs the duckdns playbook as an ordered task (task #0). Running corvus automatically runs duckdns first, then the guard task (task #1) verifies the token file exists.
+Corvus depends on the DuckDNS play. Ansible has no native "play B is a prerequisite of play A" between separate files, so 02-corvus.yml runs the duckdns playbook as an ordered task (task #0). Running corvus automatically runs duckdns first, then the guard task (task #1) verifies the token file exists.
 
 ```bash
 # Just run corvus — it runs duckdns first, then checks the prerequisite
 ansible rasphermes -i ./hosts -t corvus --user dietpi --private-key=...
 
 # Or run them in order manually
-ansible-playbook playbooks/01-duckdns.yml playbooks/corvus.yml
+ansible-playbook playbooks/01-duckdns.yml playbooks/02-corvus.yml
 ```
 
 - Task #0: runs the duckdns play **only if** `/etc/duckdns/duckdns.env` is

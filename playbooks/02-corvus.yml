@@ -77,7 +77,7 @@
     # then verifies the prerequisite actually completed.
     #
     # Also works the manual way:
-    #   ansible-playbook playbooks/01-duckdns.yml playbooks/corvus.yml
+    #   ansible-playbook playbooks/01-duckdns.yml playbooks/02-corvus.yml
     # ---------------------------------------------------------------------
     - name: Run the DuckDNS prerequisite play first (only if not set up yet)
       command:
