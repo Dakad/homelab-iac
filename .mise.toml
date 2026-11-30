@@ -59,16 +59,16 @@ alias = "ansible:shell"
 
 [tasks."play:bootstrap"]
 description = "Run the bootstrap play (create user, sudo, authorized key) on the managed [rpi] group"
-# Runs playbooks/bootstrap.yml (hosts: rpis). The playbook is split into 3 files so
+# Runs playbooks/bootstrap_hosts.yml (hosts: rpis). The playbook is split into 3 files so
 # each task targets exactly one play — no tag filtering (the mise ansible-core
 # 2.22.0 build has a broken play-level tag filter). --limit rpis keeps the
 # experimental [laptops] out of the bootstrap.
-run = "ansible-playbook --limit rpis playbooks/bootstrap.yml"
+run = "ansible-playbook --limit rpis playbooks/bootstrap_hosts.yml"
 alias = "ansible:bootstrap"
 
 [tasks."play:bootstrap:local"]
-description = "Ensure the local ansible key exists (copy default or generate fresh) and sync the committed public key"
-run = "./.mise/tasks/play/bootstrap/local"
+description = "Generate/keep this device's SSH key and install it onto the homelab host (per-device key)"
+run = "ansible-playbook --connection local playbooks/bootstrap_local.yml"
 alias = "ansible:bootstrap:local"
 
 [tasks."play:bootstrap:host"]

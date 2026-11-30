@@ -1,0 +1,47 @@
+---
+# Local bootstrap: generate/keep this device's SSH key.
+#
+# This is dev-tooling hygiene, NOT homelab provisioning. It runs locally
+# (ansible_connection: local, as the invoking user) and never touches the
+# remote [rpi] hosts. Keep it in its own play so `ansible:full` does not
+# regenerate your key.
+#
+# Design (per-device key):
+#   * Every device gets its OWN key. There is no shared/committed key to
+#     recover from (you cannot rebuild a private key from a public key).
+#   * This playbook only ensures ~/.ssh/ansible.id_ed25519 exists on THIS
+#     machine. The key is pushed to the homelab host by bootstrap_hosts.yml,
+#     which reads this device's local ~/.ssh/ansible.id_ed25519.pub.
+#   * Do NOT create users or install keys here — that runs on the homelab host.
+
+- hosts: local
+  vars:
+    SSH_DIR: "{{ lookup('env', 'HOME') ~ '/.ssh' }}"
+    PRIV_KEY_FILE: "{{ SSH_DIR }}/ansible.id_ed25519"
+    PUB_KEY_FILE: "{{ SSH_DIR }}/ansible.id_ed25519.pub"
+
+  tasks:
+    - name: "Ensure ~/.ssh exists"
+      file:
+        path: "{{ SSH_DIR }}"
+        state: directory
+        mode: "0700"
+
+    - name: "Generate a fresh SSH key if this device has none yet"
+      command:
+        cmd: "ssh-keygen -t ed25519 -N '' -C 'Homelab Ansible'"
+        args: "-f {{ PRIV_KEY_FILE }}"
+      when: not (lookup('file', PRIV_KEY_FILE, errors='skip') | default(undef))
+      # Only runs once per device. On a brand-new device this is the first key.
+      # Because keys are per-device, this is safe to run again: it is skipped.
+
+    - name: "Read the key fingerprint"
+      command: "ssh-keygen -lf {{ PRIV_KEY_FILE }}"
+      register: priv_fp
+      changed_when: false
+
+    - name: "Show the key fingerprint"
+      debug:
+        msg: >-
+          - This device private key: {{ lookup('file', PRIV_KEY_FILE) }}
+          - fingerprint: {{ priv_fp.stdout_lines | first }}
