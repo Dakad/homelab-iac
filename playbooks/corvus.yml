@@ -3,32 +3,25 @@
 # Corvus (edge reverse proxy + WAF) on rasphermes, managed by Ansible.
 #
 # This playbook does NOT install the Corvus image or track it. Images move;
-# Ansible should manage the *declarative* bits (the compose file + the
-# persistent data volume) and let Docker pull/upgrade the image itself.
+# Ansible manages the *declarative* bits (the persistent data volume + ownership)
+# and lets Podman pull/upgrade the image itself.
 #
-# We bring the service up with a plain `docker compose` command (no Ansible
-# docker collection needed — keeps it simple).
-#
-# Role in the network: rasphermes is the entrypoint + exitpoint. Corvus sits
-# on ports 80/443 and forwards to your services (by private IP) which may live
-# on other VLANs. It is plain HTTP forwarding for now — no Let's Encrypt, so
-# it never needs the DuckDNS token. See docs/edge-corvus.md.
+# We bring the service up with the containers.podman modules (image, pod, volume,
+# container) plus generate_systemd (auto-restart units), NOT a plain `docker compose`
+# command. See docs/edge-corvus.md for the network map and how to add a proxy host.
 # ============================================================================
 
-- hosts: rasphermes
+- hosts: rasphermes.home
   become: true
   gather_facts: true
-  name: Install & manage Corvus edge proxy
+  name: Install & manage Corvus edge proxy through Podman
   tags:
     - corvus
     - edge
     - proxy
 
   vars:
-    # Where the compose file + data live, INSIDE the container's data dir.
-    # We write the file here and mount it read-write, then tell docker to use it.
-    CORVUS_COMPOSE_PATH: "/data/corvus/docker-compose.yml"
-    CORVUS_DATA_DIR:    "/data/corvus"
+    CORVUS_DATA_DIR: "/data/corvus"
     # Names/IPs advertised to the Corvus admin console. Only used when the
     # console has TLS enabled; ignored for plain HTTP (current phase). Set this
     # to the PUBLIC address you'll reach the console at when you enable HTTPS,
@@ -37,6 +30,44 @@
     corvus_admin_hosts: "corvus.rasphermes.home,corvus.duckdns.org"
 
   tasks:
+    - name: Ensure Podman is installed
+      ansible.builtin.apt:
+        name: podman
+        state: present
+        update_cache: yes
+
+    # ---------------------------------------------------------------------
+    # 0.5. PREREQUISITE: the containers.podman collection must be available on
+    #      this host. Smart modules (podman_container, etc.) run ON the remote
+    #      host, so the collection must be installed there too. `ansible` ships
+    #      with containers.podman bundled, but a host that installed ansible a
+    #      different way (e.g. apt) may not. Verify loudly before we try to run
+    #      a module that can't exist.
+    #
+    # We probe by running a throwaway podman_container on the host itself and
+    # treating a module failure as the signal the collection is missing.
+    # ---------------------------------------------------------------------
+    - name: Probe the podman_container module on this host
+      containers.podman.podman_container:
+        name: _corvus_probe_
+        state: absent
+      delegate_to: "{{ inventory_hostname }}"
+      register: probe
+      ignore_errors: true
+
+    - name: "Guard: fail loudly if the containers.podman collection is missing"
+      ansible.builtin.assert:
+        that:
+          - "{{ (probe.failed | default(false) | bool) | ternary(false, true) }}"
+        success_msg: "containers.podman collection OK"
+        fail_msg: |
+          The containers.podman collection is NOT available on this host, but
+          the Corvus play uses its smart modules (podman_container, podman_pod,
+          etc.) which run on the remote host. Install it first, then re-run.
+          On this host run:
+            ansible-galaxy collection install containers.podman
+          (it is bundled with the `ansible` pip package on many installs.)
+
     # ---------------------------------------------------------------------
     # 0. PREREQUISITE: run the DuckDNS play first.
     #
@@ -77,42 +108,79 @@
 
     # ---------------------------------------------------------------------
     # 1. Persistent data volume. The container runs as uid/gid 10001, so chown it.
-    #    We only create the dir + ownership — we never touch the image.
+    #    We only create the volume + ownership — we never touch the image.
     # ---------------------------------------------------------------------
-    - name: Ensure the Corvus data directory exists (owned by the container user)
-      file:
-        path: "{{ CORVUS_DATA_DIR }}"
-        state: directory
+    - name: Ensure the Corvus data volume exists (owned by the container user)
+      containers.podman.podman_volume:
+        state: present
+        name: app_data
         owner: "10001"
-        group: "10001"
-        mode: "0755"
+        gid: "10001"
 
     # ---------------------------------------------------------------------
-    # 2. The compose file. This is the declarative source of truth: what
-    #    services run, ports, networks, and env. Keep it under files/ so it is
-    #    version controlled; Ansible copies it into the container each run.
+    # 2. The running container. This is the declarative source of truth: what
+    #    service runs, ports, env, and ownership. Keep the image version pinned
+    #    here; images move, so Ansible manages the declarative bits and lets
+    #    Podman pull/upgrade the image itself.
     # ---------------------------------------------------------------------
-    - name: Copy the Corvus docker-compose.yml into the container data dir
-      copy:
-        src: corvus/docker-compose.yml.j2
-        dest: "{{ CORVUS_COMPOSE_PATH }}"
-        owner: "10001"
-        group: "10001"
-        mode: "0644"
+    - name: Pull the Corvus image (host auto-detects the Pi's arch)
+      containers.podman.podman_image:
+        name: "ghcr.io/corvus-gateway/corvus"
+        tag: "1.9.0"
 
     # ---------------------------------------------------------------------
-    # 3. Bring the service (re)up using the compose file we just wrote.
-    #    `docker compose up -d` re-applies the compose file, so an upgrade just
-    #    happens when the image changes and someone runs this play again.
+    # 3. The pod: publish the inbound ports rasphermes exposes to visitors.
     # ---------------------------------------------------------------------
-    - name: (Re)start Corvus with the updated compose file
-      command:
-        cmd: "docker compose -f {{ CORVUS_COMPOSE_PATH }} up -d"
+    - name: Create the Corvus application pod
+      containers.podman.podman_pod:
+        state: created
+        name: corvus
+        publish:
+          - "80:80"
+          - "443:443"
+          - "9443:9443"
+
+    # ---------------------------------------------------------------------
+    # 4. The application container (uid/gid 10001, persistent volume).
+    # ---------------------------------------------------------------------
+    - name: Create the Corvus application container
+      containers.podman.podman_container:
+        name: app-web
+        pod: corvus
+        image: ghcr.io/corvus-gateway/corvus:1.9.0
+        state: created
+        user: "10001:10001"
+        volume:
+          - "app_data:/data"
+        env:
+          CORVUS_ADMIN_HOSTS: "{{ corvus_admin_hosts | default('corvus.rasphermes.home,corvus.duckdns.org') }}"
+          CORVUS_RESOLVER: "127.0.0.1:53"
+          CORVUS_UPDATE_CHECK: "false"
+
+    # ---------------------------------------------------------------------
+    # 5. Generate systemd units so the pod is auto-restarted (matches the old
+    #    `restart: unless-stopped` behaviour).
+    # ---------------------------------------------------------------------
+    - name: Generate systemd units for the Corvus pod
+      containers.podman.podman_pod:
+        state: created
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
+
+    # ---------------------------------------------------------------------
+    # 6. Bring the service (re)up via the generated systemd unit.
+    #    Restarting just re-applies the declarative config above.
+    # ---------------------------------------------------------------------
+    - name: (Re)start Corvus via the generated systemd unit
+      ansible.builtin.systemd:
+        name: corvus-app-web.service
+        state: started
       register: corvus_up
       changed_when: true
 
     # ---------------------------------------------------------------------
-    # 4. Sanity check: is Corvus answering on the admin console port (9443)?
+    # 7. Sanity check: is Corvus answering on the admin console port (9443)?
     # ---------------------------------------------------------------------
     - name: Verify the Corvus admin console is reachable on :9443
       wait_for:

@@ -7,4 +7,4 @@
 - name: "duckdns"
   import_playbook: "01-duckdns.yml"
 - name: "corvus"
-  import_playbook: "corvus.yaml"
+  import_playbook: "corvus.yml"

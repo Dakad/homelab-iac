@@ -38,18 +38,24 @@ Internet
 
 **Image:** `ghcr.io/corvus-gateway/corvus:1.9.0` — pinned to the latest **stable** release. `ghcr.io` = GitHub Container Registry. We do **not** use `:latest`: a pin means a bad upgrade can't silently break your proxy, and you can see exactly what Ansible deploys. (There are `1.9.1-rc.1` release candidates, but RCs are untested — pin the stable line for now.)
 
-**Why Ansible manages the compose file, not the image?**
-Docker images move (tag `latest` changes). If Ansible tried to `docker pull` and diff the image, every run would "change" it. The right split:
+**Why Ansible manages the volume, not the image?**
+Docker images move (tag `latest` changes). If Ansible tried to `podman pull` and diff the image, every run would "change" it. The right split:
 
-- **Ansible** owns the _declarative_ config: compose file + data volume + ownership.
-- **Docker** owns the _runtime_: pull the image, apply the compose, upgrade.
+- **Ansible** owns the _declarative_ config: Podman volume + ownership + the container's ports/env/user.
+- **Podman** owns the _runtime_: pull the image, apply the container config, upgrade.
 
-That's why the playbook:
+That's why the playbook (`playbooks/corvus.yml`) uses the `containers.podman` modules:
 
-1. creates the data dir and `chown`s it to the container's user (`10001`),
-2. copies our version-controlled compose into that dir,
-3. runs `docker compose restart`,
-4. waits until `:9443` answers.
+1. installs `podman` and the `containers.podman` collection if not present,
+2. creates the `app_data` volume and `chown`s it to the container's user (`10001`),
+3. pulls the pinned image `ghcr.io/corvus-gateway/corvus:1.9.0` (host auto-detects the Pi's arch),
+4. creates the `corvus` pod (publishes `80/443/9443`) and the `app-web` container
+   (uid/gid `10001`, `app_data:/data`, env),
+5. generates systemd units with `restart_policy: always` and starts the service,
+6. waits until `:9443` answers.
+
+No `docker compose` file is copied or re-applied — an upgrade just happens when you
+re-run the play and the image version changes.
 
 **`user: "10001:10001"`** — the Corvus image runs as unprivileged uid/gid `10001` and owns `./data`. We must create that dir with the same owner before binding it in, otherwise the container can't write its db/secrets.
 
@@ -71,7 +77,7 @@ Corvus issues certs via **DNS-01** — it must _write a TXT record into DuckDNS_
 
 ## How to add a proxy host (the actual work)
 
-Corvus configures itself in the console (`:9443`), not in the compose file. To forward a domain:
+Corvus configures itself in the console (`:9443`). To forward a domain:
 
 1. Console → **Proxy hosts → Add proxy host**
    - **Domains:** `service.duckdns.org` (or `rasphermes.duckdns.org`)
@@ -105,5 +111,5 @@ ansible-playbook playbooks/01-duckdns.yml playbooks/corvus.yml
 ansible rasphermes -i ./hosts -t corvus --user dietpi --private-key=...
 ```
 
-- Changing the compose file and re-running → `docker compose restart` picks it up.
-- New Corvus version → `docker compose pull && docker compose up -d` (run once manually; Ansible won't fight the image layer).
+- Changing the container config and re-running → the `podman_container` module re-applies it.
+- New Corvus version → re-run the play; the `podman_image` module pulls the new pinned tag and `systemd` restarts the service.
