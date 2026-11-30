@@ -67,8 +67,8 @@ run = "ansible-playbook --limit rpis playbooks/bootstrap.yml"
 alias = "ansible:bootstrap"
 
 [tasks."play:bootstrap:local"]
-description = "Ensure the local ansible key exists (copy default or generate fresh) and sync the committed public key"
-run = "./.mise/tasks/play/bootstrap/local"
+description = "Generate/keep this device's SSH key and install it onto the homelab host (per-device key, Design A)"
+run = "ansible-playbook --connection local playbooks/local_bootstrap.yml"
 alias = "ansible:bootstrap:local"
 
 [tasks."play:bootstrap:host"]
