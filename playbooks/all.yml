@@ -1,5 +1,9 @@
 ---
 # Runs all three plays sequentially: bootstrap, update.
+# NOTE: local_bootstrap.yml (hosts: local) is intentionally NOT imported here.
+# Local key setup is per-device dev-tooling hygiene, not homelab provisioning —
+# run it with `mise run ansible:bootstrap:local` instead so `ansible:full`
+# never regenerates your SSH key.
 - name: "bootstrap.yml"
   import_playbook: bootstrap.yml
 - name: "update.yml"
