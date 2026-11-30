@@ -2,6 +2,9 @@
 # Backup of previous inventory: hosts.bak-20261106
 # Names resolve via Pi-hole DNS on rasphermes.home:53. Use FQDNs for --limit.
 
+[local]
+localhost ansible_connection=local
+
 [rpis]
 rasphermes.home          # 192.168.1.100  Raspberry Pi e4:5f:01:c4:b8:52, DietPi + Pi-hole :53
 
