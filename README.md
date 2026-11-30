@@ -28,8 +28,6 @@ mise run ansible:shell rasphermes "uptime"
 
 ### Local SSH key (dev-tooling hygiene)
 
-Every device gets its own SSH key. `mise run ansible:bootstrap:local` generates/keeps
-`~/.ssh/ansible.id_ed25519` and appends it to the homelab host's `~/.ssh/authorized_keys.homelab`.
-It never regenerates or rewrites the committed `files/*.pub` (that is only a frozen record).
+Every device gets its own SSH key. `mise run ansible:bootstrap:local` generates/keeps `~/.ssh/ansible.id_ed25519` and installs the key onto the homelab host. There is no committed public key — the key is pushed to the host directly from this device's local `~/.ssh/`.
 
 See the `docs` folder for more information and common commands.

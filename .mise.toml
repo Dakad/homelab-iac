@@ -67,7 +67,7 @@ run = "ansible-playbook --limit rpis playbooks/bootstrap_hosts.yml"
 alias = "ansible:bootstrap"
 
 [tasks."play:bootstrap:local"]
-description = "Generate/keep this device's SSH key and install it onto the homelab host (per-device key, Design A)"
+description = "Generate/keep this device's SSH key and install it onto the homelab host (per-device key)"
 run = "ansible-playbook --connection local playbooks/bootstrap_local.yml"
 alias = "ansible:bootstrap:local"
 

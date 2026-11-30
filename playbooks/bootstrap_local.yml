@@ -1,27 +1,24 @@
 ---
-# Local bootstrap: generate/keep the controller's SSH key and install it onto
-# THIS machine's homelab host(s).
+# Local bootstrap: generate/keep this device's SSH key.
 #
 # This is dev-tooling hygiene, NOT homelab provisioning. It runs locally
-# (ansible_connection: local, as root) and never touches the remote [rpi] hosts.
-# Keep it in its own play so `ansible:full` does not regenerate your key.
+# (ansible_connection: local, as the invoking user) and never touches the
+# remote [rpi] hosts. Keep it in its own play so `ansible:full` does not
+# regenerate your key.
 #
-# Design (per-device key, Design A):
+# Design (per-device key):
 #   * Every device gets its OWN key. There is no shared/committed key to
 #     recover from (you cannot rebuild a private key from a public key).
-#   * The committed files/ansible.id_ed25519.pub is just a frozen record of the
-#     key that first published it, and it is NEVER rewritten by this playbook.
-#   * Keys accumulate in authorized_keys.homelab (labeled, so you can prune old
-#     devices later) and are copied into authorized_keys so the host uses them.
+#   * This playbook only ensures ~/.ssh/ansible.id_ed25519 exists on THIS
+#     machine. The key is pushed to the homelab host by bootstrap_hosts.yml,
+#     which reads this device's local ~/.ssh/ansible.id_ed25519.pub.
+#   * Do NOT create users or install keys here — that runs on the homelab host.
 
 - hosts: local
-  remote_user: root  # runs locally as the controller user, no remote login
-  become: true       # writing to ~/.ssh requires root
   vars:
-    NORMAL_USER_NAME: "ansible"
     SSH_DIR: "{{ lookup('env', 'HOME') ~ '/.ssh' }}"
     PRIV_KEY_FILE: "{{ SSH_DIR }}/ansible.id_ed25519"
-    HOMELAB_KEYS_FILE: "{{ SSH_DIR }}/authorized_keys.homelab"
+    PUB_KEY_FILE: "{{ SSH_DIR }}/ansible.id_ed25519.pub"
 
   tasks:
     - name: "Ensure ~/.ssh exists"
@@ -38,35 +35,10 @@
       # Only runs once per device. On a brand-new device this is the first key.
       # Because keys are per-device, this is safe to run again: it is skipped.
 
-    - name: "Read this device's key comment (for the authorized_keys label)"
-      command:
-        cmd: "ssh-keygen -Yv -f {{ PRIV_KEY_FILE }}"
-      register: priv_comment
-      changed_when: false
-
-    - name: "Read this device's key fingerprint"
-      command:
-        cmd: "ssh-keygen -lf {{ PRIV_KEY_FILE }}"
+    - name: "Read the key fingerprint"
+      command: "ssh-keygen -lf {{ PRIV_KEY_FILE }}"
       register: priv_fp
       changed_when: false
-
-    - name: "Install this device's key onto the homelab host (append, labeled)"
-      authorized_key:
-        user: "{{ NORMAL_USER_NAME }}"
-        path: "{{ HOMELAB_KEYS_FILE }}"
-        key: "{{ lookup('file', PRIV_KEY_FILE) }}"
-        comment: "{{ priv_comment.stdout_lines | first }}"
-        mode: add
-        # mode: add keeps manual keys and lets every device accumulate its own
-        # key. Lines are labeled with the key comment so you can prune old ones.
-
-    - name: "Copy homelab keys into authorized_keys so the host uses them"
-      copy:
-        src: "{{ HOMELAB_KEYS_FILE }}"
-        dest: "{{ SSH_DIR }}/authorized_keys"
-        mode: "0600"
-        # Idempotent: authorized_keys.homelab is the source of truth and is only
-        # rewritten when a device adds a new key.
 
     - name: "Show the key fingerprint"
       debug:
