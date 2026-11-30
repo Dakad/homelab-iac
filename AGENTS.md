@@ -28,4 +28,4 @@ Local dev-tooling hygiene (SSH key) is a **separate** concern from homelab provi
 - **Bootstrap password is in git**: avoids re-running it once set.
 - Don't edit the `.env` file (secret) by hand — it's loaded directly by the tooling.
 - Targets must have the `ansible.id_ed25519.pub` key installed first (see README) or the bootstrap/authorized_key tasks fail.
-- **Local bootstrap is per-device**: the old `.mise/tasks/play/bootstrap/local` script (which regenerated a key and rewrote the committed public key on every run) has been **replaced** by `playbooks/bootstrap_local.yml`. The committed public key has been removed entirely.
+- **Local bootstrap is per-device**: the old `.mise/tasks/play/bootstrap/local` script (which regenerated a key and rewrote the committed public key on every run) has been **replaced** by `playbooks/bootstrap_local.yml`. The committed public key has been removed entirely. `bootstrap_local.yml` only ensures `~/.ssh/ansible.id_ed25519` exists on THIS machine (no user creation, no `become`). Run with `LC_ALL=C.UTF-8 mise run ansible:bootstrap:local` on passwordless-sudo boxes.
