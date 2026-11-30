@@ -2,7 +2,7 @@
 
 Minimal Ansible repo provisioning the homelab: a single managed Pi (`rasphermes`) and a two-Pi cluster (`rasphermes`, `raspshiva`). No per-host config management — the playbook only does bootstrap + maintenance (user, sudo, key, apt update, dist-upgrade). Targets: LAN `.home` domain on SSH port 22, `dietpi` is the `remote_user`, `ansible` is the script-created maintenance user.
 
-Local dev-tooling hygiene (SSH key) is a **separate** concern from homelab provisioning: `playbooks/local_bootstrap.yml` targets `hosts: local` (per-device key, Design A) and never runs as part of `ansible:full`.
+Local dev-tooling hygiene (SSH key) is a **separate** concern from homelab provisioning: `playbooks/bootstrap_local.yml` targets `hosts: local` (per-device key, Design A) and never runs as part of `ansible:full`.
 
 ## Dev environment & run
 - Inventory: `hosts`; private key: `$HOME/.ssh/ansible.id_ed25519`; public key pushed to hosts: `files/ansible.id_ed25519.pub`. `ansible.cfg` shortcuts these (`ansible.cfg`).
@@ -28,4 +28,4 @@ Local dev-tooling hygiene (SSH key) is a **separate** concern from homelab provi
 - **Bootstrap password is in git**: avoids re-running it once set.
 - Don't edit the `.env` file (secret) or `files/*.pub` (keys) by hand — they're loaded directly by the tooling.
 - Targets must have the `ansible.id_ed25519.pub` key installed first (see README) or the bootstrap/authorized_key tasks fail.
-- **Local bootstrap is per-device**: the old `.mise/tasks/play/bootstrap/local` script (which regenerated a key and rewrote the committed `files/*.pub` on every run) has been **replaced** by `playbooks/local_bootstrap.yml` (Design A). The committed `files/*.pub` is now only a frozen record and is never rewritten.
+- **Local bootstrap is per-device**: the old `.mise/tasks/play/bootstrap/local` script (which regenerated a key and rewrote the committed `files/*.pub` on every run) has been **replaced** by `playbooks/bootstrap_local.yml` (Design A). The committed `files/*.pub` is now only a frozen record and is never rewritten.
