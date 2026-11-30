@@ -1,4 +1,7 @@
 # serena (IDE/agent project config — local, not repo content)
+.agents/
+.claude/
+.cursor/
 .serena/
 
 # https://mise.jdx.dev/configuration.html
