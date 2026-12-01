@@ -1,4 +1,3 @@
-
 # serena (IDE/agent project config — local, not repo content)
 .agents/
 .claude/
@@ -20,3 +19,8 @@ mise.local.toml
 .mise/locks/*
 .mise.local.lock
 .mise.*.local.lock
+
+# Vaulted secrets are local-only — never commit encrypted ansible-vault files
+# or helper scripts that reference the secret service account.
+# The password helper also carries the secret service name, so ignore it too.
+group_vars/all/*.yml.vault
