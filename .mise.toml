@@ -93,6 +93,24 @@ description = "Run the apt update + dist-upgrade (reboot if needed) on the manag
 run = "ansible-playbook --limit rpis --skip-tags bootstrap playbooks/update.yml"
 alias = "ansible:update"
 
+[tasks."play:duckdns"]
+description = "Run the DuckDNS updater play (install script + hourly cron.d entry + token env file) on rasphermes.home"
+# Playbooks/01-duckdns.yml targets hosts: rasphermes.home (a single FQDN), not the
+# [rpi] group, so --limit rasphermes.home (NOT --tags). The mise ansible-core 2.22.0
+# build has a broken play-level tag filter: --tags never filters plays. --limit
+# filters HOSTS. Requires the DuckDNS token in a vaulted group_vars/all/duckdns.yml.vault.
+run = "ansible-playbook --limit rasphermes.home playbooks/01-duckdns.yml"
+alias = "ansible:duckdns"
+
+[tasks."play:corvus"]
+description = "Run the Corvus edge proxy play (pull image via podman, deploy pod/container, systemd) on rasphermes.home"
+# Playbooks/02-corvus.yml targets hosts: rasphermes.home and internally runs the
+# duckdns play first as a prerequisite (then guards the token env file). Use this to
+# bring Corvus up without running the full playbook. Requires the containers.podman
+# collection on the host and the Corvus image registry reachable.
+run = "ansible-playbook --limit rasphermes.home playbooks/02-corvus.yml"
+alias = "ansible:corvus"
+
 [tasks."play:full"]
 description = "Run the full playbook (all plays)"
 run = "ansible-playbook playbooks/all.yml"
