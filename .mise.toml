@@ -103,11 +103,14 @@ run = "ansible-playbook --limit rasphermes.home playbooks/01-duckdns.yml"
 alias = "ansible:duckdns"
 
 [tasks."play:corvus"]
-description = "Run the Corvus edge proxy play (pull image via podman, deploy pod/container, systemd) on rasphermes.home"
-# Playbooks/02-corvus.yml targets hosts: rasphermes.home and internally runs the
-# duckdns play first as a prerequisite (then guards the token env file). Use this to
-# bring Corvus up without running the full playbook. Requires the containers.podman
-# collection on the host and the Corvus image registry reachable.
+description = "Run the Corvus edge proxy play (pull image via podman, deploy pod/container, systemd) on rasphermes.home — depends on play:duckdns"
+# mise enforces the prerequisite at the task level: `depends = ["play:duckdns"]`
+# guarantees the DuckDNS play runs first before Corvus. Use this to bring Corvus up
+# without running the full playbook. Requires the containers.podman collection on the
+# host and the Corvus image registry reachable.
+# NOTE: `mise run ansible:corvus --skip-deps` is a no-op in this mise build (2026.11.12)
+# — the flag runs dependencies anyway; use the env var MISE_TASK_SKIP_DEPENDS=1 to skip.
+depends = ["play:duckdns"]
 run = "ansible-playbook --limit rasphermes.home playbooks/02-corvus.yml"
 alias = "ansible:corvus"
 
