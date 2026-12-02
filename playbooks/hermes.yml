@@ -58,7 +58,7 @@
     - name: Generate systemd unit for the Hermes container
       shell: >-
         podman generate systemd --name {{ container_name }}
-        --restart-policy=always --restart-sec=5
+        --restart-policy=always --restart-sec=5 --after local-fs.target,network-online.target
       register: _hermes_systemd
       changed_when: false
 
