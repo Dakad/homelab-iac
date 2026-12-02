@@ -1,0 +1,59 @@
+---
+- hosts: pi_nodes
+  become: true
+  gather_facts: true
+  vars:
+    container_name: "hermes-agent"
+    hermes_image: "hermes-agent:latest"
+
+  tasks:
+    - name: Ensure configuration directory exists
+      ansible.builtin.file:
+        path: /etc/hermes
+        state: directory
+        mode: '0755'
+
+    - name: Deploy Hermes configuration
+      ansible.builtin.template:
+        src: hermes/config.yaml.j2
+        dest: /etc/hermes/config.yaml
+        mode: '0644'
+
+    - name: Ensure Hermes image is present
+      containers.podman.podman_image:
+        name: "{{ hermes_image }}"
+        state: present
+
+    - name: Create the Hermes pod and generate systemd unit
+      containers.podman.podman_pod:
+        name: hermes
+        state: created
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
+
+    - name: Create the Hermes container
+      containers.podman.podman_container:
+        name: "{{ container_name }}"
+        pod: hermes
+        image: "{{ hermes_image }}"
+        state: created
+        network_mode: host
+        volumes:
+          - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
+          - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
+          - "{{ remote_storage_path }}/hermes/sessions:/root/.hermes/sessions"
+          - "{{ remote_storage_path }}/hermes/config:/root/.hermes/config.yaml"
+        env:
+          MODEL_BASE_URL: "http://{{ truenas_ip }}:3068/v1"
+        cap_add:
+          - SYS_ADMIN
+        security_opt:
+          - privileged=true
+
+    - name: (Re)start Hermes via systemd
+      ansible.builtin.systemd:
+        name: hermes.service
+        state: started
+        enabled: yes
+        _enabled: true
