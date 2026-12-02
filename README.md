@@ -30,4 +30,27 @@ mise run ansible:shell rasphermes "uptime"
 
 Every device gets its own SSH key. `mise run ansible:bootstrap:local` generates/keeps `~/.ssh/ansible.id_ed25519` and installs the key onto the homelab host. There is no committed public key — the key is pushed to the host directly from this device's local `~/.ssh/`.
 
-See the `docs` folder for more information and common commands.
+
+## Hermes Agent
+To deploy the Hermes Agent on the Raspberry Pi, run the following Ansible command:
+
+```bash
+ansible-playbook -i hosts hermes.yml
+```
+
+### Verification
+To verify the status of the container and the systemd service, use the following commands:
+
+1.  **Check Systemd Service Status:**
+    ```bash
+    systemctl status hermes.service
+    ```
+2.  **Check Podman Container Status:**
+    ```bash
+    podman ps -f name=hermes-agent
+    ```
+3.  **Check Container Logs:**
+    ```bash
+    podman logs -f hermes-agent
+    ```
+
