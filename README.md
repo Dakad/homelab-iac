@@ -43,7 +43,7 @@ To verify the status of the container and the systemd service, use the following
 
 1.  **Check Systemd Service Status:**
     ```bash
-    systemctl status hermes.service
+    systemctl status container-hermes-agent.service
     ```
 2.  **Check Podman Container Status:**
     ```bash
