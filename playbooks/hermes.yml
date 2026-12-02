@@ -1,10 +1,20 @@
 ---
-- hosts: pi_nodes
+- hosts: rasphermes.home
   become: true
   gather_facts: true
   vars:
     container_name: "hermes-agent"
-    hermes_image: "hermes-agent:latest"
+    hermes_image: "docker.io/nousresearch/hermes-agent:stable"
+    # The TrueNAS/NFS share mount point on the Pi. Override per host.
+    remote_storage_path: "{{ _hermes_storage | default('/mnt/storage', false) }}"
+    # Concrete base dir used to build the volume list (avoids self-reference).
+    hermes_base: "{{ remote_storage_path }}"
+    truenas_ip: "{{ _truenas_ip | default('192.168.1.100', false) }}"
+    hermes_volumes:
+      - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
+      - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
+      - "{{ hermes_base }}/hermes/sessions:/root/.hermes/sessions"
+      - "{{ hermes_base }}/hermes/config:/root/.hermes/config.yaml"
 
   tasks:
     - name: Ensure configuration directory exists
@@ -15,7 +25,7 @@
 
     - name: Deploy Hermes configuration
       ansible.builtin.template:
-        src: hermes/config.yaml.j2
+        src: ../templates/hermes/config.yaml.j2
         dest: /etc/hermes/config.yaml
         mode: '0644'
 
@@ -24,32 +34,33 @@
         name: "{{ hermes_image }}"
         state: present
 
-    - name: Create the Hermes pod and generate systemd unit
+    - name: Create the Hermes pod
       containers.podman.podman_pod:
         name: hermes
         state: created
-        generate_systemd:
-          path: /etc/systemd/system
-          restart_policy: always
 
     - name: Create the Hermes container
       containers.podman.podman_container:
         name: "{{ container_name }}"
         pod: hermes
         image: "{{ hermes_image }}"
-        state: created
+        state: started
         network_mode: host
-        volumes:
-          - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
-          - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
-          - "{{ remote_storage_path }}/hermes/sessions:/root/.hermes/sessions"
-          - "{{ remote_storage_path }}/hermes/config:/root/.hermes/config.yaml"
+        volumes: "{{ hermes_volumes }}"
         env:
-          MODEL_BASE_URL: "http://{{ truenas_ip }}:3068/v1"
+          MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
         cap_add:
           - SYS_ADMIN
         security_opt:
           - privileged=true
+
+    - name: Generate systemd unit for the Hermes pod
+      containers.podman.podman_pod:
+        name: hermes
+        state: created
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
 
     - name: (Re)start Hermes via systemd
       ansible.builtin.systemd:
