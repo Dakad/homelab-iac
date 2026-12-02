@@ -55,17 +55,10 @@
         env:
           MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
 
-    - name: Generate systemd unit for the Hermes container
-      shell: >-
-        podman generate systemd --name {{ container_name }}
-        --restart-policy=always --restart-sec=5 --after local-fs.target,network-online.target
-      register: _hermes_systemd
-      changed_when: false
-
-    - name: Copy the generated systemd unit into place
-      ansible.builtin.copy:
-        content: "{{ _hermes_systemd.stdout }}"
-        dest: "/etc/systemd/system/{{ _hermes_systemd.stdout_lines[0] | regex_replace('^#\\s*', '') }}"
+    - name: Deploy the systemd unit for the Hermes container
+      ansible.builtin.template:
+        src: ../templates/hermes/systemd_unit.j2
+        dest: "/etc/systemd/system/container-{{ container_name }}.service"
         mode: "0644"
 
     - name: Start the Hermes container

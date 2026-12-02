@@ -1,0 +1,24 @@
+# systemd unit for the Hermes Podman container.
+# PIDFile is replaced at runtime by the container's unique id, so it is masked
+# with a placeholder here and regenerated from the live container after apply.
+[Unit]
+Description=Podman container-{{ container_name }}.service
+Documentation=man:podman-generate-systemd(1)
+Wants=network-online.target
+After=network-online.target local-fs.target
+RequiresMountsFor=/run/containers/storage
+
+[Service]
+Type=forking
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Restart=always
+RestartSec=5
+TimeoutStopSec=70
+ExecStart=/usr/bin/podman start {{ container_name }}
+ExecStop=/usr/bin/podman stop \
+	-t 10 {{ container_name }}
+ExecStopPost=/usr/bin/podman stop \
+	-t 10 {{ container_name }}
+
+[Install]
+WantedBy=default.target
