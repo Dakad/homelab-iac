@@ -9,7 +9,11 @@
     remote_storage_path: "{{ _hermes_storage | default('/mnt/storage', false) }}"
     # Concrete base dir used to build the volume list (avoids self-reference).
     hermes_base: "{{ remote_storage_path }}"
-    truenas_ip: "{{ _truenas_ip | default('192.168.1.100', false) }}"
+    # TrueNAS hostname (resolves via Pi-hole DNS on the LAN).
+    truenas_name: "{{ _truenas_name | default('truenas.home', false) }}"
+    # TrueNAS IP — used to inject /etc/hosts into the container so it resolves
+    # even when the container's resolver falls back to Quad9 instead of Pi-hole.
+    truenas_ip: "{{ _truenas_ip | default('192.168.1.28', false) }}"
     hermes_volumes:
       - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
       - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
@@ -34,16 +38,6 @@
         name: "{{ hermes_image }}"
         state: present
 
-    - name: Ensure the volume source directories exist
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: directory
-        mode: '0755'
-      loop:
-        - "{{ hermes_base }}/hermes/skills"
-        - "{{ hermes_base }}/hermes/memory"
-        - "{{ hermes_base }}/hermes/sessions"
-        - "{{ hermes_base }}/hermes/config"
 
     - name: Create the Hermes container
       containers.podman.podman_container:
@@ -51,7 +45,17 @@
         image: "{{ hermes_image }}"
         state: created
         network_mode: host
-        volumes: "{{ hermes_volumes }}"
+        volume:
+          - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
+          - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
+          - "{{ hermes_base }}/hermes/sessions:/root/.hermes/sessions"
+          - "{{ hermes_base }}/hermes/config:/root/.hermes/config.yaml"
+        env:
+          MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
+          - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
+          - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
+          - "{{ hermes_base }}/hermes/sessions:/root/.hermes/sessions"
+          - "{{ hermes_base }}/hermes/config:/root/.hermes/config.yaml"
         env:
           MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
 
