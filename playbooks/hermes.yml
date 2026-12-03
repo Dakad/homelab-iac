@@ -38,6 +38,11 @@
         name: "{{ hermes_image }}"
         state: present
 
+    - name: Render /etc/hosts with the TrueNAS mapping
+      ansible.builtin.template:
+        src: ../templates/hermes/hosts.j2
+        dest: "/tmp/hermes-etc-hosts"
+        mode: "0644"
 
     - name: Create the Hermes container
       containers.podman.podman_container:
@@ -46,6 +51,7 @@
         state: created
         network_mode: host
         volume:
+          - "/tmp/hermes-etc-hosts:/etc/hosts"
           - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
           - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
           - "{{ hermes_base }}/hermes/sessions:/root/.hermes/sessions"
