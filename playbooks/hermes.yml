@@ -91,3 +91,19 @@
         name: "container-hermes-dashboard.service"
         state: started
         enabled: yes
+
+# Separate play: opens an SSH tunnel FROM THIS MACHINE (the laptop/controller).
+# It must NOT be merged with the deployment tasks above — those run on the Pi
+# (hosts: rasphermes.home), while the tunnel must run on the machine you're
+# sitting at. Run `ansible-playbook playbooks/hermes.yml` from your laptop:
+#   play 1 deploys the dashboard to the Pi, play 2 opens the tunnel here.
+# Then open http://localhost:8000 in your browser. Use --limit rasphermes.home
+# to deploy WITHOUT opening a tunnel.
+- hosts: localhost
+  gather_facts: false
+  name: Open SSH tunnel to the Hermes dashboard
+  tasks:
+    - name: Open SSH tunnel to the Hermes dashboard
+      ansible.builtin.command:
+        cmd: "sh -c 'nohup ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -N -L 8000:localhost:9119 dietpi@rasphermes.home > /tmp/hermes_tunnel.log 2>&1 &'"
+      changed_when: false
