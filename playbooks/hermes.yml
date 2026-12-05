@@ -2,23 +2,19 @@
 - hosts: rasphermes.home
   become: true
   gather_facts: true
+  name: Deploy Hermes Agent (Podman + systemd)
   vars:
     container_name: "hermes-agent"
     hermes_image: "docker.io/nousresearch/hermes-agent:stable"
-    # The TrueNAS/NFS share mount point on the Pi. Override per host.
-    remote_storage_path: "{{ _hermes_storage | default('/mnt/storage', false) }}"
-    # Concrete base dir used to build the volume list (avoids self-reference).
-    hermes_base: "{{ remote_storage_path }}"
-    # TrueNAS hostname (resolves via Pi-hole DNS on the LAN).
-    truenas_name: "{{ _truenas_name | default('truenas.home', false) }}"
-    # TrueNAS IP — used to inject /etc/hosts into the container so it resolves
-    # even when the container's resolver falls back to Quad9 instead of Pi-hole.
+    # TrueNAS/NFS share mount point on the Pi. Override per host if needed.
+    remote_storage_path: "{{ _remote_storage_path | default('/mnt/storage', false) }}"
+    # TrueNAS IP — used for the Ollama base_url and the container's MODEL_BASE_URL.
     truenas_ip: "{{ _truenas_ip | default('192.168.1.28', false) }}"
     hermes_volumes:
-      - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
-      - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
-      - "{{ hermes_base }}/hermes/sessions:/root/.hermes/sessions"
-      - "{{ hermes_base }}/hermes/config:/root/.hermes/config.yaml"
+      - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
+      - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
+      - "{{ remote_storage_path }}/hermes/sessions:/root/.hermes/sessions"
+      - "{{ remote_storage_path }}/hermes/config:/root/.hermes/config.yaml"
 
   tasks:
     - name: Ensure configuration directory exists
@@ -38,12 +34,6 @@
         name: "{{ hermes_image }}"
         state: present
 
-    - name: Render /etc/hosts with the TrueNAS mapping
-      ansible.builtin.template:
-        src: ../templates/hermes/hosts.j2
-        dest: "/tmp/hermes-etc-hosts"
-        mode: "0644"
-
     - name: Create the Hermes container
       containers.podman.podman_container:
         name: "{{ container_name }}"
@@ -51,36 +41,22 @@
         state: created
         network_mode: host
         volume:
-          - "/tmp/hermes-etc-hosts:/etc/hosts"
-          - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
-          - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
-          - "{{ hermes_base }}/hermes/sessions:/root/.hermes/sessions"
-          - "{{ hermes_base }}/hermes/config:/root/.hermes/config.yaml"
-        env:
-          MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
-          - "{{ hermes_base }}/hermes/skills:/root/.hermes/skills"
-          - "{{ hermes_base }}/hermes/memory:/root/.hermes/memory"
-          - "{{ hermes_base }}/hermes/sessions:/root/.hermes/sessions"
-          - "{{ hermes_base }}/hermes/config:/root/.hermes/config.yaml"
+          - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
+          - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
+          - "{{ remote_storage_path }}/hermes/sessions:/root/.hermes/sessions"
+          - "{{ remote_storage_path }}/hermes/config:/root/.hermes/config.yaml"
         env:
           MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
 
-    - name: Deploy the systemd unit for the Hermes container
-      ansible.builtin.template:
-        src: ../templates/hermes/systemd_unit.j2
-        dest: "/etc/systemd/system/container-{{ container_name }}.service"
-        mode: "0644"
-
-    - name: Start the Hermes container
+    - name: Generate systemd unit for the Hermes container
       containers.podman.podman_container:
         name: "{{ container_name }}"
-        state: started
+        state: created
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
 
-    - name: Reload the systemd daemon to pick up the new unit
-      ansible.builtin.systemd:
-        daemon_reload: yes
-
-    - name: Start the Hermes container service
+    - name: (Re)start Hermes via systemd
       ansible.builtin.systemd:
         name: "container-{{ container_name }}.service"
         state: started
