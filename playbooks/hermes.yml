@@ -10,6 +10,9 @@
     remote_storage_path: "{{ _remote_storage_path | default('/mnt/storage', false) }}"
     # TrueNAS IP — used for the Ollama base_url and the container's MODEL_BASE_URL.
     truenas_ip: "{{ _truenas_ip | default('192.168.1.28', false) }}"
+    # Local API server key for the gateway (OpenAI-compatible API auth).
+    # Generated; change it if you share the box.
+    _api_server_key: "{{ _api_server_key_src | default('3eb3fe19d032cde88220aeabefc2bf2a2c607ef534ce8d4b', false) }}"
     hermes_volumes:
       - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
       - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
@@ -47,6 +50,8 @@
           - "{{ remote_storage_path }}/hermes/config:/root/.hermes/config.yaml"
         env:
           MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
+          API_SERVER_HOST: "0.0.0.0"
+          API_SERVER_KEY: "{{ _api_server_key }}"
 
     - name: Generate systemd unit for the Hermes container
       containers.podman.podman_container:
@@ -59,5 +64,30 @@
     - name: (Re)start Hermes via systemd
       ansible.builtin.systemd:
         name: "container-{{ container_name }}.service"
+        state: started
+        enabled: yes
+
+    - name: Create the Hermes dashboard container
+      containers.podman.podman_container:
+        name: "hermes-dashboard"
+        image: "{{ hermes_image }}"
+        state: created
+        network_mode: host
+        volume:
+          - "{{ remote_storage_path }}/hermes:/opt/data"
+        cmd: ["dashboard", "--host", "0.0.0.0", "--no-open"]
+        restart_policy: always
+
+    - name: Generate systemd unit for the Hermes dashboard
+      containers.podman.podman_container:
+        name: "hermes-dashboard"
+        state: created
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
+
+    - name: (Re)start Hermes dashboard via systemd
+      ansible.builtin.systemd:
+        name: "container-hermes-dashboard.service"
         state: started
         enabled: yes
