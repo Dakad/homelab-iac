@@ -7,7 +7,9 @@
     container_name: "hermes-agent"
     hermes_image: "docker.io/nousresearch/hermes-agent:stable"
     # TrueNAS/NFS share mount point on the Pi. Override per host if needed.
-    remote_storage_path: "{{ _remote_storage_path | default('/mnt/storage', false) }}"
+    # NOTE: must be a real filesystem, NOT /tmp (tmpfs) — podman cannot statfs
+    # volume mounts on a tmpfs path ("statfs ...: no such file or directory").
+    remote_storage_path: "{{ _remote_storage_path | default('/home/dietpi/hermes-data/', false) }}"
     # TrueNAS IP — used for the Ollama base_url and the container's MODEL_BASE_URL.
     truenas_ip: "{{ _truenas_ip | default('192.168.1.28', false) }}"
     # Local API server key for the gateway (OpenAI-compatible API auth).
@@ -56,6 +58,7 @@
     - name: Generate systemd unit for the Hermes container
       containers.podman.podman_container:
         name: "{{ container_name }}"
+        image: "{{ hermes_image }}"
         state: created
         generate_systemd:
           path: /etc/systemd/system
@@ -75,12 +78,13 @@
         network_mode: host
         volume:
           - "{{ remote_storage_path }}/hermes:/opt/data"
-        cmd: ["dashboard", "--host", "0.0.0.0", "--no-open"]
+        command: ["dashboard", "--host", "0.0.0.0", "--no-open"]
         restart_policy: always
 
     - name: Generate systemd unit for the Hermes dashboard
       containers.podman.podman_container:
         name: "hermes-dashboard"
+        image: "{{ hermes_image }}"
         state: created
         generate_systemd:
           path: /etc/systemd/system
