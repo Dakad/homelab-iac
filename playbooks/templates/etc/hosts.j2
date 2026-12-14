@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+127.0.0.1   localhost
+::1         localhost ip6-localhost ip6-loopback
+
+# The following lines are desirable for IPv6 capable hosts.
+fe00::0     ip6-localnet
+ff00::0     ip6-mcastprefix
+ff02::1     ip6-allnodes
+ff02::2     ip6-allrouters
+
+# Network nodes as generated through Ansible. Interface-agnostic: uses the
+# default-IPv4 fact, so renamed interfaces on newer DietPi images (e.g. end0)
+# still resolve.
+{% for host in play_hosts %}
+{% if hostvars[host]['ansible_facts']['default_ipv4'] is defined %}
+{{ hostvars[host]['ansible_facts']['default_ipv4']['address'] }}  {{ host }}
+{{ hostvars[host]['ansible_facts']['default_ipv4']['address'] }}  {{ host }}.local
+
+{% endif %}
+{% endfor %}
+
+# Extra hosts not in the inventory (defined in group_vars/all/extra_hosts.yml).
+{% for entry in extra_hosts | default([]) %}
+{{ entry.ip }}  {{ entry.name }}{% for alias in entry.aliases | default([]) %} {{ alias }}{% endfor %}
+
+{% endfor %}
