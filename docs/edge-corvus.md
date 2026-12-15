@@ -94,7 +94,7 @@ Corvus depends on the DuckDNS play. Ansible has no native "play B is a prerequis
 
 ```bash
 # Just run corvus — it runs duckdns first, then checks the prerequisite
-ansible rasphermes -i ./hosts -t corvus --user dietpi --private-key=...
+ansible rasphermes -i ./hosts.ini -t corvus --user dietpi --private-key=...
 
 # Or run them in order manually
 ansible-playbook playbooks/01-duckdns.yml playbooks/02-corvus.yml
@@ -108,7 +108,7 @@ ansible-playbook playbooks/01-duckdns.yml playbooks/02-corvus.yml
 
 ```bash
 # on rasphermes, as dietpi (passwordless sudo) or root:
-ansible rasphermes -i ./hosts -t corvus --user dietpi --private-key=...
+ansible rasphermes -i ./hosts.ini -t corvus --user dietpi --private-key=...
 ```
 
 - Changing the container config and re-running → the `podman_container` module re-applies it.
