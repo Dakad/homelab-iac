@@ -95,11 +95,11 @@ alias = "ansible:update"
 
 [tasks."play:duckdns"]
 description = "Run the DuckDNS updater play (install script + hourly cron.d entry + token env file) on rasphermes.home"
-# Playbooks/01-duckdns.yml targets hosts: rasphermes.home (a single FQDN), not the
-# [rpi] group, so --limit rasphermes.home (NOT --tags). The mise ansible-core 2.22.0
+# Playbooks/01-duckdns.yml targets hosts: rasphermes (a single inventory name), not the
+# [rpi] group, so --limit rasphermes (NOT --tags). The mise ansible-core 2.22.0
 # build has a broken play-level tag filter: --tags never filters plays. --limit
 # filters HOSTS. Requires the DuckDNS token in a vaulted group_vars/all/duckdns.yml.vault.
-run = "ansible-playbook --limit rasphermes.home playbooks/01-duckdns.yml"
+run = "ansible-playbook --limit rasphermes playbooks/01-duckdns.yml"
 alias = "ansible:duckdns"
 
 [tasks."play:corvus"]
@@ -111,7 +111,7 @@ description = "Run the Corvus edge proxy play (pull image via podman, deploy pod
 # NOTE: `mise run ansible:corvus --skip-deps` is a no-op in this mise build (2026.11.12)
 # — the flag runs dependencies anyway; use the env var MISE_TASK_SKIP_DEPENDS=1 to skip.
 depends = ["play:duckdns"]
-run = "ansible-playbook --limit rasphermes.home playbooks/02-corvus.yml"
+run = "ansible-playbook --limit rasphermes playbooks/02-corvus.yml"
 alias = "ansible:corvus"
 
 [tasks."play:full"]

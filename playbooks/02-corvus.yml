@@ -11,7 +11,7 @@
 # command. See docs/edge-corvus.md for the network map and how to add a proxy host.
 # ============================================================================
 
-- hosts: rasphermes.home
+- hosts: rasphermes
   become: true
   gather_facts: true
   name: Install & manage Corvus edge proxy through Podman
