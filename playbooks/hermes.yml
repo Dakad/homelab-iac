@@ -1,5 +1,5 @@
 ---
-- hosts: rasphermes.home
+- hosts: rasphermes
   become: true
   gather_facts: true
   name: Deploy Hermes Agent (Podman + systemd)
@@ -98,10 +98,10 @@
 
 # Separate play: opens an SSH tunnel FROM THIS MACHINE (the laptop/controller).
 # It must NOT be merged with the deployment tasks above — those run on the Pi
-# (hosts: rasphermes.home), while the tunnel must run on the machine you're
+# (hosts: rasphermes), while the tunnel must run on the machine you're
 # sitting at. Run `ansible-playbook playbooks/hermes.yml` from your laptop:
 #   play 1 deploys the dashboard to the Pi, play 2 opens the tunnel here.
-# Then open http://localhost:8000 in your browser. Use --limit rasphermes.home
+# Then open http://localhost:8000 in your browser. Use --limit rasphermes
 # to deploy WITHOUT opening a tunnel.
 - hosts: localhost
   gather_facts: false

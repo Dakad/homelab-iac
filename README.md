@@ -42,7 +42,7 @@ mise run ansible:hermes
 The play also opens an SSH tunnel from this machine (http://localhost:8000 -> the Pi's dashboard). To deploy without opening the tunnel, limit to the Pi:
 
 ```bash
-ansible-playbook --limit rasphermes.home playbooks/hermes.yml
+ansible-playbook --limit rasphermes playbooks/hermes.yml
 ```
 
 ### Verification
