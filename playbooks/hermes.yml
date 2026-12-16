@@ -3,6 +3,10 @@
   become: true
   gather_facts: true
   name: Deploy Hermes Agent (Podman + systemd)
+  vars_files:
+    # Secret: API server key lives here (vault-encrypted, password from the
+    # macOS keychain via bin/vault-pass.sh). Same pattern as duckdns.yml.vault.
+    - ../group_vars/all/hermes.yml.vault
   vars:
     container_name: "hermes-agent"
     hermes_image: "docker.io/nousresearch/hermes-agent:stable"
@@ -13,8 +17,10 @@
     # TrueNAS IP — used for the Ollama base_url and the container's MODEL_BASE_URL.
     truenas_ip: "{{ _truenas_ip | default('192.168.1.28', false) }}"
     # Local API server key for the gateway (OpenAI-compatible API auth).
-    # Generated; change it if you share the box.
-    _api_server_key: "{{ _api_server_key_src | default('3eb3fe19d032cde88220aeabefc2bf2a2c607ef534ce8d4b', false) }}"
+    # Secret: supplied by group_vars/all/hermes.yml.vault (_api_server_key_src).
+    # Never put a real key in this file — the default is deliberately absent so
+    # the play fails loudly if the vault file is missing.
+    _api_server_key: "{{ _api_server_key_src }}"
     hermes_volumes:
       - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
       - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
@@ -45,11 +51,7 @@
         image: "{{ hermes_image }}"
         state: created
         network_mode: host
-        volume:
-          - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
-          - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
-          - "{{ remote_storage_path }}/hermes/sessions:/root/.hermes/sessions"
-          - "{{ remote_storage_path }}/hermes/config:/root/.hermes/config.yaml"
+        volume: "{{ hermes_volumes }}"
         env:
           MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
           API_SERVER_HOST: "0.0.0.0"

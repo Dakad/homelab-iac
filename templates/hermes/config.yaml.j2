@@ -8,7 +8,7 @@ custom_providers:
   - base_url: http://{{ truenas_ip }}:30068/v1
     model: qwen3.8:27b
     models_discovered: true
-    name: truneas.home:30068
+    name: truenas.home:30068
 fallback_providers:
   - base_url: http://{{ truenas_ip }}:30069/v1
     model: qwen3.8:27b
@@ -16,7 +16,7 @@ fallback_providers:
 model:
   base_url: http://{{ truenas_ip }}:30068/v1
   default: gemma4:26b
-  provider: custom:truneas.home:30068
+  provider: custom:truenas.home:30068
   api_mode: chat_completions
 
 max_live_sessions: 3

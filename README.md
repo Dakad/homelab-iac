@@ -39,6 +39,15 @@ Deploys the Hermes Agent (Podman container + systemd unit) to `rasphermes`:
 mise run ansible:hermes
 ```
 
+Requires the API server key in a local (git-ignored) vault file, same pattern as the DuckDNS token:
+
+```yaml
+# group_vars/all/hermes.yml.vault
+_api_server_key_src: "<your key>"
+```
+
+Create it with `ansible-vault encrypt group_vars/all/hermes.yml.vault` (password comes from the macOS keychain via `bin/vault-pass.sh`).
+
 The play also opens an SSH tunnel from this machine (http://localhost:8000 -> the Pi's dashboard). To deploy without opening the tunnel, limit to the Pi:
 
 ```bash
