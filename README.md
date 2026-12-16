@@ -32,10 +32,17 @@ Every device gets its own SSH key. `mise run ansible:bootstrap:local` generates/
 
 
 ## Hermes Agent
-To deploy the Hermes Agent on the Raspberry Pi, run the following Ansible command:
+
+Deploys the Hermes Agent (Podman container + systemd unit) to `rasphermes`:
 
 ```bash
-ansible-playbook -i hosts hermes.yml
+mise run ansible:hermes
+```
+
+The play also opens an SSH tunnel from this machine (http://localhost:8000 -> the Pi's dashboard). To deploy without opening the tunnel, limit to the Pi:
+
+```bash
+ansible-playbook --limit rasphermes.home playbooks/hermes.yml
 ```
 
 ### Verification
