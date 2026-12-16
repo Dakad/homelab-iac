@@ -114,6 +114,11 @@ depends = ["play:duckdns"]
 run = "ansible-playbook --limit rasphermes playbooks/02-corvus.yml"
 alias = "ansible:corvus"
 
+[tasks."play:hermes"]
+description = "Run the Hermes-agent play (pull image via podman, deploy pod/container, systemd) on rasphermes.home"
+run = "ansible-playbook playbooks/hermes.yml"
+alias = "ansible:hermes"
+
 [tasks."play:full"]
 description = "Run the full playbook (all plays)"
 run = "ansible-playbook playbooks/all.yml"

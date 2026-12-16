@@ -1,0 +1,115 @@
+---
+- hosts: rasphermes
+  become: true
+  gather_facts: true
+  name: Deploy Hermes Agent (Podman + systemd)
+  vars_files:
+    # Secret: API server key lives here (vault-encrypted, password from the
+    # macOS keychain via bin/vault-pass.sh). Same pattern as duckdns.yml.vault.
+    - ../group_vars/all/hermes.yml.vault
+  vars:
+    container_name: "hermes-agent"
+    hermes_image: "docker.io/nousresearch/hermes-agent:stable"
+    # TrueNAS/NFS share mount point on the Pi. Override per host if needed.
+    # NOTE: must be a real filesystem, NOT /tmp (tmpfs) — podman cannot statfs
+    # volume mounts on a tmpfs path ("statfs ...: no such file or directory").
+    remote_storage_path: "{{ _remote_storage_path | default('/home/dietpi/hermes-data/', false) }}"
+    # TrueNAS IP — used for the Ollama base_url and the container's MODEL_BASE_URL.
+    truenas_ip: "{{ _truenas_ip | default('192.168.1.28', false) }}"
+    # Local API server key for the gateway (OpenAI-compatible API auth).
+    # Secret: supplied by group_vars/all/hermes.yml.vault (_api_server_key_src).
+    # Never put a real key in this file — the default is deliberately absent so
+    # the play fails loudly if the vault file is missing.
+    _api_server_key: "{{ _api_server_key_src }}"
+    hermes_volumes:
+      - "{{ remote_storage_path }}/hermes/skills:/root/.hermes/skills"
+      - "{{ remote_storage_path }}/hermes/memory:/root/.hermes/memory"
+      - "{{ remote_storage_path }}/hermes/sessions:/root/.hermes/sessions"
+      - "{{ remote_storage_path }}/hermes/config:/root/.hermes/config.yaml"
+
+  tasks:
+    - name: Ensure configuration directory exists
+      ansible.builtin.file:
+        path: /etc/hermes
+        state: directory
+        mode: '0755'
+
+    - name: Deploy Hermes configuration
+      ansible.builtin.template:
+        src: ../templates/hermes/config.yaml.j2
+        dest: /etc/hermes/config.yaml
+        mode: '0644'
+
+    - name: Ensure Hermes image is present
+      containers.podman.podman_image:
+        name: "{{ hermes_image }}"
+        state: present
+
+    - name: Create the Hermes container
+      containers.podman.podman_container:
+        name: "{{ container_name }}"
+        image: "{{ hermes_image }}"
+        state: created
+        network_mode: host
+        volume: "{{ hermes_volumes }}"
+        env:
+          MODEL_BASE_URL: "http://{{ truenas_ip }}:30068/v1"
+          API_SERVER_HOST: "0.0.0.0"
+          API_SERVER_KEY: "{{ _api_server_key }}"
+
+    - name: Generate systemd unit for the Hermes container
+      containers.podman.podman_container:
+        name: "{{ container_name }}"
+        image: "{{ hermes_image }}"
+        state: created
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
+
+    - name: (Re)start Hermes via systemd
+      ansible.builtin.systemd:
+        name: "container-{{ container_name }}.service"
+        state: started
+        enabled: yes
+
+    - name: Create the Hermes dashboard container
+      containers.podman.podman_container:
+        name: "hermes-dashboard"
+        image: "{{ hermes_image }}"
+        state: created
+        network_mode: host
+        volume:
+          - "{{ remote_storage_path }}/hermes:/opt/data"
+        command: ["dashboard", "--host", "0.0.0.0", "--no-open"]
+        restart_policy: always
+
+    - name: Generate systemd unit for the Hermes dashboard
+      containers.podman.podman_container:
+        name: "hermes-dashboard"
+        image: "{{ hermes_image }}"
+        state: created
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
+
+    - name: (Re)start Hermes dashboard via systemd
+      ansible.builtin.systemd:
+        name: "container-hermes-dashboard.service"
+        state: started
+        enabled: yes
+
+# Separate play: opens an SSH tunnel FROM THIS MACHINE (the laptop/controller).
+# It must NOT be merged with the deployment tasks above — those run on the Pi
+# (hosts: rasphermes), while the tunnel must run on the machine you're
+# sitting at. Run `ansible-playbook playbooks/hermes.yml` from your laptop:
+#   play 1 deploys the dashboard to the Pi, play 2 opens the tunnel here.
+# Then open http://localhost:8000 in your browser. Use --limit rasphermes
+# to deploy WITHOUT opening a tunnel.
+- hosts: localhost
+  gather_facts: false
+  name: Open SSH tunnel to the Hermes dashboard
+  tasks:
+    - name: Open SSH tunnel to the Hermes dashboard
+      ansible.builtin.command:
+        cmd: "sh -c 'nohup ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null -N -L 8000:localhost:9119 dietpi@rasphermes.home > /tmp/hermes_tunnel.log 2>&1 &'"
+      changed_when: false
