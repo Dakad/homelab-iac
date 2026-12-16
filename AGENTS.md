@@ -5,9 +5,9 @@ Minimal Ansible repo provisioning the homelab: a single managed Pi (`rasphermes`
 Local dev-tooling hygiene (SSH key) is a **separate** concern from homelab provisioning: `playbooks/bootstrap_local.yml` targets `hosts: local` (per-device key) and never runs as part of `ansible:full`.
 
 ## Dev environment & run
-- Inventory: `hosts`; private key: `$HOME/.ssh/ansible.id_ed25519`. `ansible.cfg` shortcuts these (`ansible.cfg`).
+- Inventory: `hosts.ini`; private key: `$HOME/.ssh/ansible.id_ed25519`. `ansible.cfg` shortcuts these (`ansible.cfg`).
 - **Local bootstrap is per-device**: every device gets its own key. `mise run ansible:bootstrap:local` generates/keeps `$HOME/.ssh/ansible.id_ed25519` and installs the key onto the host. It does NOT rewrite any committed public key (there is none).
-- Run: `mise run ansible:full` (standard), or `ansible-playbook common_playbook.yml --user dietpi --private-key=$HOME/.ssh/ansible.id_ed25519 -i ./hosts` (manual).
+- Run: `mise run ansible:full` (standard), or `ansible-playbook common_playbook.yml --user dietpi --private-key=$HOME/.ssh/ansible.id_ed25519 -i ./hosts.ini` (manual).
 - Host list / facts: `ansible all --list-hosts`; `ansible all -u ansible -m gather_facts` (pipe to `less`).
 - Ad-hoc run: prefer the mise task `mise run ansible:shell <host> "<command>"`, which expands to `ansible <host> -u ansible -m shell -a "<command>"`. Both the host and the command are configurable (usage-spec, see `.mise.toml`). Raw ad-hoc: `ansible rasphermes -u ansible -m shell -a "uname -a"`; `ansible rasphermes -u ansible -m apt -a "upgrade=dist" --become --ask-become-pass`.
 

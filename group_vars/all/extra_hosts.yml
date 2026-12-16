@@ -1,0 +1,14 @@
+---
+# Extra /etc/hosts entries for hosts that are NOT in the inventory (static
+# infrastructure the Pis should resolve without Pi-hole). Rendered by
+# playbooks/templates/etc/hosts.j2 in the `etc_hosts` play (commons.yml).
+#
+# Shape: a list of {name, ip, aliases}. Example:
+#
+# extra_hosts:
+#   - name: truneas.home
+#     ip: 192.168.1.28
+#     aliases:
+#       - truneas
+#
+extra_hosts: []

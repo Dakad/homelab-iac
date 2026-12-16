@@ -1,0 +1,52 @@
+---
+# Standalone play: inventory-driven /etc/hosts generation. Duplicated from
+# feature/add-k3s-rpi-cluster-playbook (which keeps its own copy — that branch
+# is NOT touched). Not imported into all.yml and not wired to a mise task.
+#
+# Bug fixes applied here (k3s branch still has the originals):
+#   * stat path typo /etc/hosts.debia -> /etc/hosts.debian (as written the
+#     stat never matched, so the debian backup was overwritten every run)
+#   * template uses ansible_default_ipv4 facts instead of ansible_eth0
+#     (newer DietPi images rename the interface, e.g. end0)
+#   * the two `command: cp` tasks are ansible.builtin.copy (remote_src: yes),
+#     so they are idempotent
+- hosts: raspis
+  gather_facts: True
+  remote_user: ansible
+  become: true
+  become_user: root
+  tags: etc_hosts
+  tasks:
+    - name: Generate /etc/hosts file
+      when: hostvars[inventory_hostname]['ansible_facts']['default_ipv4'] is defined
+      ansible.builtin.template:
+        src: etc/hosts.j2
+        dest: /etc/hosts.ansible
+        owner: root
+        group: root
+        mode: u=rw,g=r,o=r
+        # backup: yes
+
+    - name: "check if debian generated hosts file has a backup"
+      ansible.builtin.stat:
+        path: /etc/hosts.debian
+      register: etc_hosts_debian
+
+    - name: "backup debian generated /etc/hosts"
+      when: etc_hosts_debian.stat.islnk is not defined
+      ansible.builtin.copy:
+        remote_src: yes
+        src: /etc/hosts
+        dest: /etc/hosts.debian
+        mode: u=rw,g=r,o=r
+
+    - name: "install /etc/hosts.ansible file"
+      # Skipped in --check mode: the template task above does not actually write
+      # /etc/hosts.ansible there, so the remote source would not exist on a
+      # first check run. Real runs are unaffected.
+      when: not ansible_check_mode
+      ansible.builtin.copy:
+        remote_src: yes
+        src: /etc/hosts.ansible
+        dest: /etc/hosts
+        mode: u=rw,g=r,o=r
