@@ -19,3 +19,12 @@ LAN is 192.168.0.0/16 (Mac en0 = 192.168.91.55/16). DNS = Pi-hole on rasphermes.
 - To make it resolvable as `.home`, we need to add a Pi-hole Local DNS record `rpi-control-10.home -> 192.168.0.210`.
 - `~/.ssh/rpi_id_ed25519` was created recently and is **not authorized on any Pi yet** → Ansible/SSH logins will fail until the key is pushed (bootstrap step). Do not attempt logins before that.
 - `osmc-Prentis` is a Vero V (per owner), not a Raspberry Pi.
+
+## Update 2026-12-22 — verified against rpi-control-10 itself (SSH login worked)
+
+- Main LAN confirmed as a flat **192.168.0.0/16**; modem/gateway = **192.168.1.1** (mymodem). Pi-hole DNS = rasphermes 192.168.1.100.
+- **rpi-control-10 currently has NO internet.** Its `/etc/network/interfaces` holds a stale static config from before the network relayout: `wlan0 inet static` 192.168.0.210/16 with `gateway 192.168.0.1` — that IP is dead (verified: ping 192.168.0.1 from node = 100% loss; ping 1.1.1.1 = FAIL). `/etc/resolv.conf` nameservers (192.168.0.100, 192.168.0.1, 9.9.9.9) are likewise unreachable. The file also contains a malformed eth0 stanza (`iface eth0 inet dhcp` followed by stray `address`/`netmask`/`gateway` lines — ignored under the dhcp method). eth0 is admin-DOWN (no cable). Fix belongs in the cluster playbook work; be careful editing network config over SSH on a 590d-uptime node (a bad `ifdown wlan0` locks you out).
+- SSH to 192.168.0.210: **factory-default `dietpi/dietpi` still works**; neither `~/.ssh/ansible.id_ed25519` nor `~/.ssh/rpi_id_ed25519` is authorized on it yet → run bootstrap before relying on key auth. (Supersedes the 2026-11-06 "do not attempt logins" note: password auth works today.)
+- k3s state on the master: **v1.30.5+k3s1, active ~590d**, control-plane Ready. Stale NotReady registrations: `rpi-worker-11` (192.168.0.211), `rpi-worker-12` (192.168.0.212); stale flannel pod-CIDR routes 10.42.1.0/24 and 10.42.3.0/24 still in the table. Delete the stale Node objects before workers rejoin.
+- Master hardware/MACs: Pi 4 Model B Rev 1.4, DietPi (Debian 12 bookworm), kernel 6.1.21-v8+. eth0 = `e4:5f:01:c4:b8:cd`, wlan0 = `e4:5f:01:c4:b8:ce`. Docker present but idle (docker0 NO-CARRIER, 172.17.0.0/16).
+- Cluster Ethernet plan (B535-232 subnet change, static eth0 IPs, k3s `node-ip` decision): see `docs/k3s-cluster.md`.
