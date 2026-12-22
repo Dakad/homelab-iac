@@ -1,0 +1,46 @@
+---
+# ============================================================================
+# *Arr containers must be able to resolve truenas.home.
+#
+# Observed behaviour (2026-12-21): the .NET apps (radarr/prowlarr/sonarr)
+# fail with "Name does not resolve" when resolving truenas.home through the
+# container resolver path, while libc (getent — same container, same
+# resolv.conf) resolves it fine. A local /etc/hosts entry inside the
+# container fixes it deterministically: nsswitch.conf is `hosts: files dns`,
+# so the file is consulted before DNS.
+#
+# The entry dies when a container is recreated (TrueNAS app upgrade, reboot),
+# so re-run this playbook after any app upgrade:
+#   mise run ansible:arr-hosts
+# ============================================================================
+
+- hosts: nas
+  gather_facts: true
+  name: Ensure truenas.home resolves inside the *Arr containers
+
+  vars:
+    # Derived from the host's own default IPv4 fact: nothing hardcoded here,
+    # survives the NAS moving. (The address lives in hosts.ini, where
+    # ansible belongs; the playbook reads it back from the machine itself.)
+    ARR_HOST_ENTRY: "{{ ansible_default_ipv4.address }} truenas.home"
+    ARR_CONTAINER_RE: "radarr|prowlarr|sonarr"
+
+  tasks:
+    - name: List running *Arr containers
+      ansible.builtin.command: docker ps --format "{{ '{{' }}.Names{{ '}}' }}"
+      register: docker_ps
+      changed_when: false
+
+    - name: Check which containers miss the hosts entry
+      ansible.builtin.command:
+        cmd: docker exec -u 0 {{ item }} sh -c "grep -q 'truenas.home' /etc/hosts"
+      loop: "{{ docker_ps.stdout_lines | select('search', ARR_CONTAINER_RE) | list }}"
+      register: hosts_check
+      failed_when: false
+      changed_when: false
+
+    - name: Append the hosts entry where missing
+      ansible.builtin.command:
+        cmd: docker exec -u 0 {{ item.item }} sh -c "echo '{{ ARR_HOST_ENTRY }}' >> /etc/hosts"
+      loop: "{{ hosts_check.results }}"
+      when: item.rc != 0

@@ -118,3 +118,8 @@ alias = "ansible:corvus"
 description = "Run the full playbook (all plays)"
 run = "ansible-playbook playbooks/all.yml"
 alias = "ansible:full"
+
+[tasks."play:arr-hosts"]
+description = "Ensure truenas.home resolves inside the *Arr containers on TrueNAS (re-run after app upgrades/reboots)"
+run = "ansible-playbook --limit nas playbooks/03-truenas-arr-hosts.yml"
+alias = "ansible:arr-hosts"
