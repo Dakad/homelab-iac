@@ -6,8 +6,8 @@ Goal: 4× Pi 4 as a k3s cluster (1 control + 3 workers). Cluster traffic (etcd q
 
 - Main LAN is a flat **192.168.0.0/16**, gateway/modem = **192.168.1.1** (mymodem), Pi-hole DNS = rasphermes 192.168.1.100.
 - Control node: `rpi-control-10` = 192.168.0.210 (wlan0), Pi 4 B Rev 1.4, DietPi (Debian 12 bookworm), k3s **v1.30.5+k3s1 active ~590d**. MACs: eth0 `e4:5f:01:c4:b8:cd`, wlan0 `e4:5f:01:c4:b8:ce`. eth0 present, admin-DOWN.
-- The control node's `/etc/network/interfaces` is **stale from before the network relayout** and leaves it with **no internet** (dead gateway 192.168.0.1, dead DNS). It also contains a malformed eth0 stanza (`iface eth0 inet dhcp` followed by stray `address`/`netmask`/`gateway` lines — ignored under the dhcp method). eth0 is admin-DOWN (no cable). Fix belongs in the cluster playbook work; be careful editing network config over SSH on a 590d-uptime node (a bad `ifdown wlan0` locks you out).
-- SSH: factory-default `dietpi/dietpi` works on the control node; our Ansible keys are **not authorized yet** → bootstrap each node before key-based runs.
+- The control node's `/etc/network/interfaces` was **stale from before the network relayout** (dead gateway 192.168.0.1 → no internet, malformed eth0 stanza). **FIXED 2026-12-22 (phase 1)**: file rewritten — wlan0 gateway → 192.168.1.1, eth0 → static 10.99.0.11/24 no-gateway (allow-hotplug), resolv.conf → Pi-hole + modem. Internet + DNS verified from the node. On-node backups: `/etc/network/interfaces.bak-20261222`, `/etc/resolv.conf.bak-20261222`. `dietpi-config` may overwrite the hand-edited file — re-check after using it.
+- SSH: factory-default `dietpi/dietpi` still works on the control node; **key auth now works for `dietpi` and `ansible`** (bootstrap_hosts.yml run 2026-12-22). Workers still need bootstrap when they come up.
 - Stale k3s registrations to delete before workers rejoin: `rpi-worker-11` (192.168.0.211), `rpi-worker-12` (192.168.0.212) — both NotReady, 590d old, with leftover flannel routes 10.42.1.0/24 and 10.42.3.0/24.
 
 ## B535-232 as the cluster switch
