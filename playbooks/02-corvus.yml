@@ -163,7 +163,9 @@
         state: created
         name: corvus
         publish:
-          - "80:80"
+          # Host :80 is occupied by nginx on rasphermes, so Corvus HTTP is exposed
+          # on :18080 instead (the container still serves :80 internally).
+          - "18080:80"
           - "443:443"
           - "9443:9443"
 
