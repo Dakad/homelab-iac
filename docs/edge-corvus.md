@@ -36,7 +36,7 @@ Internet
 - Built-in WAF (attack blocking, IP lists, bans) — free, like Nginx Proxy Manager.
 - TLS in one place if you later add certs.
 
-**Image:** `ghcr.io/corvus-gateway/corvus:1.9.0` — pinned to the latest **stable** release. `ghcr.io` = GitHub Container Registry. We do **not** use `:latest`: a pin means a bad upgrade can't silently break your proxy, and you can see exactly what Ansible deploys. (There are `1.9.1-rc.1` release candidates, but RCs are untested — pin the stable line for now.)
+**Image:** `ghcr.io/corvus-gateway/gateway:1.12.2` — pinned to the latest **stable** release. Note the GHCR package is named `gateway`, not `corvus` (the GitHub *repo* is `corvus-gateway/corvus`, but it publishes as `ghcr.io/corvus-gateway/gateway`). `ghcr.io` = GitHub Container Registry. We do **not** use `:latest`: a pin means a bad upgrade can't silently break your proxy, and you can see exactly what Ansible deploys. (There are `-rc.1` release candidates, but RCs are untested — pin the stable line for now.)
 
 **Why Ansible manages the volume, not the image?**
 Docker images move (tag `latest` changes). If Ansible tried to `podman pull` and diff the image, every run would "change" it. The right split:
@@ -48,7 +48,7 @@ That's why the playbook (`playbooks/02-corvus.yml`) uses the `containers.podman`
 
 1. installs `podman` and the `containers.podman` collection if not present,
 2. creates the `app_data` volume and `chown`s it to the container's user (`10001`),
-3. pulls the pinned image `ghcr.io/corvus-gateway/corvus:1.9.0` (host auto-detects the Pi's arch),
+3. pulls the pinned image `ghcr.io/corvus-gateway/gateway:1.12.2` (host auto-detects the Pi's arch),
 4. creates the `corvus` pod (publishes `80/443/9443`) and the `app-web` container
    (uid/gid `10001`, `app_data:/data`, env),
 5. generates systemd units with `restart_policy: always` and starts the service,

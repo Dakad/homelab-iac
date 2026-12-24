@@ -13,6 +13,9 @@ set -euo pipefail
 STATE_FILE="${DUCKDNS_STATE_FILE:-/var/lib/duckdns/.last-ip}"
 LOG_FILE="${DUCKDNS_LOG_FILE:-/var/log/duckdns_update.log}"
 
+# The state dir may not exist on a fresh box; the script writes STATE_FILE there.
+mkdir -p "$(dirname "$STATE_FILE")"
+
 # Load token/subdomain from a local env file if present.
 if [[ -f /etc/duckdns/duckdns.env ]]; then
   set -a
@@ -29,7 +32,9 @@ if [[ -z "${DUCKDNS_TOKEN:-}" || -z "${DUCKDNS_SUBDOMAIN:-}" ]]; then
 fi
 
 # --- detect public IPv4 -------------------------------------------------------
-IP="$(curl -s --max-time 8 http://ipecho.net/plain)"
+# -4 is mandatory: DuckDNS A records need IPv4, and on a dual-stack connection
+# curl would otherwise return the IPv6 address and the update would fail.
+IP="$(curl -4 -s --max-time 8 http://ipecho.net/plain)"
 if [[ -z "$IP" || "$IP" == "0.0.0.0" ]]; then
   log "ERROR: could not detect a public IPv4 address"
   exit 1
@@ -47,10 +52,13 @@ fi
 # --- push the new IP to DuckDNS ----------------------------------------------
 # Endpoint = DuckDNS's documented update URL (from duckdns.org FAQ).
 # params: domains=<subdomain>, token=<token>, ip=<public IPv4>
-DUCKDNS_URL="https://www.duckdns.org/update?domains=${DUCKDNS_SUBDOMAIN}\&token=${DUCKDNS_TOKEN}\&ip="
-RESP="$(curl -s --max-time 10 -X POST "${DUCKDNS_URL}${IP}" | grep -o '"success":[a-z]*' | head -1)"
+# NOTE: use a bare & (not \&) — inside double quotes bash keeps the backslash
+# literally, which corrupts the query string.
+DUCKDNS_URL="https://www.duckdns.org/update?domains=${DUCKDNS_SUBDOMAIN}&token=${DUCKDNS_TOKEN}&ip="
+# The /update endpoint answers with the plain text "OK" on success (not JSON).
+RESP="$(curl -4 -s --max-time 10 "${DUCKDNS_URL}${IP}")"
 
-if [[ "$RESP" == '"success":true' ]]; then
+if [[ "$RESP" == "OK" ]]; then
   printf '%s\n' "$IP" > "$STATE_FILE"
   log "OK: ${DUCKDNS_SUBDOMAIN} -> ${IP}   resp=${RESP}"
 else

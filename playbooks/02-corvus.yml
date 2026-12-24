@@ -125,8 +125,10 @@
     # ---------------------------------------------------------------------
     - name: Pull the Corvus image (host auto-detects the Pi's arch)
       containers.podman.podman_image:
-        name: "ghcr.io/corvus-gateway/corvus"
-        tag: "1.9.0"
+        # NOTE: the GHCR package is named `gateway`, not `corvus` — the repo is
+        # corvus-gateway/corvus but publishes as ghcr.io/corvus-gateway/gateway.
+        name: "ghcr.io/corvus-gateway/gateway"
+        tag: "1.12.2"
 
     # ---------------------------------------------------------------------
     # 3. The pod: publish the inbound ports rasphermes exposes to visitors.
@@ -147,7 +149,7 @@
       containers.podman.podman_container:
         name: app-web
         pod: corvus
-        image: ghcr.io/corvus-gateway/corvus:1.9.0
+        image: ghcr.io/corvus-gateway/gateway:1.12.2
         state: created
         user: "10001:10001"
         volume:
