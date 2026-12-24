@@ -169,7 +169,10 @@
           - "app_data:/data"
         env:
           CORVUS_ADMIN_HOSTS: "{{ corvus_admin_hosts | default('corvus.rasphermes.home,corvus.duckdns.org') }}"
-          CORVUS_RESOLVER: "127.0.0.1:53"
+          # The pod uses a private network namespace, so 127.0.0.1 inside the
+          # container is the container's own loopback — not rasphermes's Pi-hole.
+          # Point at the host's LAN address (gathered fact) instead.
+          CORVUS_RESOLVER: "{{ ansible_default_ipv4.address }}:53"
           CORVUS_UPDATE_CHECK: "false"
 
     # ---------------------------------------------------------------------
