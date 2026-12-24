@@ -24,3 +24,7 @@ mise.local.toml
 # or helper scripts that reference the secret service account.
 # The password helper also carries the secret service name, so ignore it too.
 group_vars/all/*.yml.vault
+
+# homelab-diagram: optional local secrets (e.g. HOMELAB_MCP_TOKEN), read by
+# docker compose from docker/.env — never commit.
+docker/.env

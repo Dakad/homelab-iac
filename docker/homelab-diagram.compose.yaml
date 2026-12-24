@@ -1,0 +1,30 @@
+# homelab-diagram editor — https://github.com/Goblinmine/homelab-diagram
+# Serves the browser-based network diagram editor (ghcr.io/goblinmine/homelab-diagram).
+#
+# The image is stateless: it only hands out the editor. Diagrams autosave in
+# each visitor's browser and in the .homelab.json project files you save —
+# back THOSE up (docker/data/homelab-diagram/), not the container. No volume
+# is mounted on purpose.
+#
+# Managed by mise: `mise run compose:up:homelab-diagram` (see .mise.toml).
+name: homelab-diagram
+
+services:
+  homelab-diagram:
+    # Pinned version tag (GHCR tags carry no "v" prefix, e.g. 0.6.1 for
+    # release v0.6.1). Bump deliberately: check
+    # https://github.com/Goblinmine/homelab-diagram/releases, update the tag
+    # here, then `mise run compose:pull:homelab-diagram`.
+    image: ghcr.io/goblinmine/homelab-diagram:0.6.1
+    ports:
+      # Host port 4780 = the port the upstream README suggests (local mode
+      # serves on 127.0.0.1:4780, MCP at /mcp). The image listens on 8080
+      # inside the container; only the host side is remapped.
+      - "${HOMELAB_DIAGRAM_PORT:-4780}:8080"
+    environment:
+      # Optional: enables the MCP endpoint at /mcp (needs a token of 16+ chars,
+      # e.g. `openssl rand -hex 24`). Put it in docker/.env (gitignored);
+      # an empty/short value leaves MCP off. With MCP on, an AI assistant can
+      # build the diagram live in an open editor tab.
+      HOMELAB_MCP_TOKEN: ${HOMELAB_MCP_TOKEN:-}
+    restart: unless-stopped

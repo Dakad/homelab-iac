@@ -123,3 +123,30 @@ alias = "ansible:full"
 description = "Ensure truenas.home resolves inside the *Arr containers on TrueNAS (re-run after app upgrades/reboots)"
 run = "ansible-playbook --limit nas playbooks/03-truenas-arr-hosts.yml"
 alias = "ansible:arr-hosts"
+
+########################################################################
+#
+# homelab-diagram editor (Docker): network diagram of the lab, served by
+# ghcr.io/goblinmine/homelab-diagram on http://localhost:4780
+# (HOMELAB_DIAGRAM_PORT to change). The image is stateless — diagrams live
+# in each browser and in the .homelab.json project files under
+# docker/data/homelab-diagram/. Task names carry the compose service name
+# as a suffix so more stacks can be added later without collisions.
+#
+########################################################################
+
+[tasks."compose:up:homelab-diagram"]
+description = "Start the homelab-diagram editor (http://localhost:4780)"
+run = "docker compose -f docker/homelab-diagram.compose.yaml up -d"
+
+[tasks."compose:down:homelab-diagram"]
+description = "Stop the homelab-diagram editor"
+run = "docker compose -f docker/homelab-diagram.compose.yaml down"
+
+[tasks."compose:logs:homelab-diagram"]
+description = "Follow the homelab-diagram editor logs"
+run = "docker compose -f docker/homelab-diagram.compose.yaml logs -f"
+
+[tasks."compose:pull:homelab-diagram"]
+description = "Re-pull the pinned image and restart (bump the tag in docker/homelab-diagram.compose.yaml to actually update)"
+run = "docker compose -f docker/homelab-diagram.compose.yaml pull && docker compose -f docker/homelab-diagram.compose.yaml up -d"

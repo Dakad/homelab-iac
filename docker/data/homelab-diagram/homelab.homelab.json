@@ -1,0 +1,317 @@
+{
+  "schemaVersion": 3,
+  "meta": {
+    "title": "Dakad homelab",
+    "labels": [
+      "2× Raspberry Pi 4 · k3s · flat 192.168.0.0/16 LAN",
+      "Pi-hole DNS/DHCP · TrueNAS · DietPi"
+    ]
+  },
+  "redaction": {
+    "domain": true,
+    "domainPlaceholder": "redacted.com",
+    "ssidNames": true,
+    "fields": true,
+    "publicIps": true
+  },
+  "vlans": [
+    {
+      "id": "lan",
+      "name": "LAN",
+      "subnet": "192.168.0.0/16",
+      "color": "#58a6ff",
+      "note": "flat main LAN · gateway mymodem 192.168.1.1 · DHCP leases via Pi-hole"
+    },
+    {
+      "id": "cluster",
+      "name": "Cluster",
+      "subnet": "10.99.0.0/24",
+      "color": "#f0883e",
+      "note": "planned: B535-232 as switch · etcd/flannel/kubelet over Ethernet · gateway 10.99.0.1"
+    }
+  ],
+  "nodes": [
+    { "kind": "title", "id": "title" },
+    { "kind": "vlanTable", "id": "networks" },
+    { "kind": "legend", "id": "legend" },
+    {
+      "kind": "internet",
+      "id": "internet",
+      "note": "uplink via mymodem",
+      "ports": [ { "id": "wan" } ]
+    },
+    {
+      "kind": "device",
+      "id": "mymodem",
+      "role": "isp",
+      "name": "mymodem",
+      "type": "router",
+      "ip": "192.168.1.1",
+      "vlan": "lan",
+      "showPortRow": true,
+      "ports": [
+        { "id": "wan", "label": "WAN" },
+        { "id": "lan1", "label": "1", "untagged": "lan" },
+        { "id": "lan2", "label": "2", "untagged": "lan" },
+        { "id": "lan3", "label": "3", "untagged": "lan" },
+        { "id": "lan4", "label": "4", "untagged": "lan" }
+      ],
+      "services": [
+        { "icon": "glyph-router", "name": "Gateway", "note": "192.168.1.1 · NAT for the LAN" }
+      ],
+      "fields": [
+        { "name": "MAC", "value": "f0:4d:d4:58:b6:8b" }
+      ],
+      "notes": "Model and WAN uplink type unknown (passive discovery only) — fill in."
+    },
+    {
+      "kind": "device",
+      "id": "switch",
+      "role": "switch",
+      "name": "switch",
+      "type": "switch",
+      "config": "unmanaged",
+      "icons": [ "glyph-switch" ],
+      "vlan": "lan",
+      "showPortRow": true,
+      "ports": [
+        { "id": "p1", "label": "1", "untagged": "lan" },
+        { "id": "p2", "label": "2", "untagged": "lan" },
+        { "id": "p3", "label": "3", "untagged": "lan" },
+        { "id": "p4", "label": "4", "untagged": "lan" }
+      ],
+      "notes": "Unmanaged switch behind the modem: mymodem → switch → rasphermes + osmc-Prentis. Model and real port count TBD — fill in."
+    },
+    {
+      "kind": "device",
+      "id": "rasphermes",
+      "role": "server",
+      "name": "rasphermes",
+      "type": "Raspberry Pi",
+      "ip": "192.168.1.100",
+      "os": "DietPi",
+      "icons": [ "raspberry-pi" ],
+      "vlan": "lan",
+      "ports": [
+        { "id": "eth0", "untagged": "lan" }
+      ],
+      "services": [
+        { "icon": "pi-hole", "name": "Pi-hole", "note": "DNS for the LAN · :53" },
+        { "icon": "glyph-dhcp", "name": "DHCP", "note": "leases via Pi-hole FTL" }
+      ],
+      "fields": [
+        { "name": "MAC", "value": "e4:5f:01:c4:b8:52" },
+        { "name": "DNS name", "value": "rasphermes.home" }
+      ],
+      "notes": "Ansible-managed (playbooks/bootstrap_hosts.yml, update.yml, 01-duckdns.yml)."
+    },
+    {
+      "kind": "device",
+      "id": "k3s",
+      "role": "cluster",
+      "name": "k3s",
+      "type": "k3s",
+      "icons": [ "glyph-cluster" ],
+      "members": [ "rpi-control-10" ],
+      "notes": "v1.30.5+k3s1 · control-plane Ready · ~590d uptime. Stale NotReady registrations rpi-worker-11/12 (192.168.0.211/212) to delete before workers rejoin. Plan: 1 control + 3 workers, cluster traffic over B535 Ethernet (10.99.0.0/24)."
+    },
+    {
+      "kind": "device",
+      "id": "rpi-control-10",
+      "role": "server",
+      "name": "rpi-control-10",
+      "type": "Raspberry Pi",
+      "model": "Pi 4 Model B Rev 1.4",
+      "ip": "192.168.0.210",
+      "os": "DietPi (Debian 12 bookworm)",
+      "icons": [ "raspberry-pi" ],
+      "vlan": "lan",
+      "trunk": true,
+      "ports": [
+        { "id": "eth0", "untagged": "cluster" }
+      ],
+      "services": [
+        { "icon": "glyph-cluster", "name": "k3s control-plane", "note": "v1.30.5+k3s1 · Ready" }
+      ],
+      "fields": [
+        { "name": "MAC eth0", "value": "e4:5f:01:c4:b8:cd" },
+        { "name": "MAC wlan0", "value": "e4:5f:01:c4:b8:ce" },
+        { "name": "mDNS", "value": "rpi-control-10.local" },
+        { "name": "eth0 (planned)", "value": "10.99.0.11/24 — staged in /etc/network/interfaces, admin-down until cabled" }
+      ],
+      "notes": "Formerly aliased raspshiva. wlan0 → main LAN (internet); eth0 → cluster LAN via B535. Factory-default dietpi/dietpi password still valid — change it. dietpi-config may overwrite the hand-edited /etc/network/interfaces."
+    },
+    {
+      "kind": "device",
+      "id": "b535",
+      "role": "switch",
+      "name": "B535-232",
+      "type": "4G router (no SIM) as switch",
+      "model": "Huawei B535-232",
+      "config": "planned — not cabled yet",
+      "icons": [ "glyph-switch" ],
+      "vlan": "cluster",
+      "showPortRow": true,
+      "ports": [
+        { "id": "p1", "label": "1", "untagged": "cluster" },
+        { "id": "p2", "label": "2", "untagged": "cluster" },
+        { "id": "p3", "label": "3", "untagged": "cluster" },
+        { "id": "p4", "label": "4", "untagged": "cluster" }
+      ],
+      "notes": "Factory LAN 192.168.8.0/24 sits inside the main /16 — re-subnet to 10.99.0.0/24 (gateway 10.99.0.1) in the web UI BEFORE cabling. Leave its Wi-Fi off. 4 LAN ports = exactly 4 Pis, no spare."
+    },
+    {
+      "kind": "device",
+      "id": "truenas",
+      "role": "nas",
+      "name": "truneas",
+      "type": "NAS",
+      "ip": "192.168.1.28",
+      "vlan": "lan",
+      "ports": [
+        { "id": "eth0", "untagged": "lan" }
+      ],
+      "fields": [
+        { "name": "MAC", "value": "60:cf:84:d9:1c:5f" },
+        { "name": "DNS name", "value": "truneas.home" },
+        { "name": "Alt IPs", "value": "192.168.1.18 · 192.168.14.226" }
+      ],
+      "notes": "*Arr containers need truenas.home to resolve inside them (playbooks/03-truenas-arr-hosts.yml)."
+    },
+    { "kind": "zone", "id": "truenas-docker", "parent": "truenas", "name": "Docker", "columns": 1 },
+    {
+      "kind": "item",
+      "id": "truenas-arr",
+      "parent": "truenas-docker",
+      "type": "DOCKER",
+      "name": "*Arr",
+      "note": "truenas.home must resolve inside (playbook 03)"
+    },
+    {
+      "kind": "device",
+      "id": "rog-flow14",
+      "role": "workstation",
+      "name": "asus-rog-flow14",
+      "type": "laptop",
+      "ip": "192.168.87.85",
+      "vlan": "lan",
+      "fields": [
+        { "name": "MAC", "value": "60:dd:8e:c7:bb:b8" },
+        { "name": "DNS name", "value": "asus-rog-flow14.home" }
+      ]
+    },
+    {
+      "kind": "device",
+      "id": "manjaro",
+      "role": "workstation",
+      "name": "asusu-manjaro-22",
+      "type": "laptop",
+      "os": "Manjaro Linux",
+      "ip": "192.168.58.220",
+      "vlan": "lan",
+      "fields": [
+        { "name": "MAC", "value": "ce:28:bc:ac:6b:84" },
+        { "name": "DNS name", "value": "asusu-manjaro-22.home" },
+        { "name": "Alt IP", "value": "192.168.1.50" }
+      ]
+    },
+    {
+      "kind": "device",
+      "id": "macbook",
+      "role": "workstation",
+      "name": "MacBookPro",
+      "type": "laptop",
+      "os": "macOS",
+      "ip": "192.168.91.55",
+      "vlan": "lan",
+      "icons": [ "apple-light" ],
+      "fields": [
+        { "name": "MAC", "value": "c2:f9:27:7f:65:9f" },
+        { "name": "DNS name", "value": "MacBookPro.home" },
+        { "name": "Alt IP", "value": "192.168.32.185" }
+      ],
+      "notes": "This Mac — the Ansible controller."
+    },
+    {
+      "kind": "device",
+      "id": "vero",
+      "role": "other",
+      "name": "osmc-Prentis",
+      "type": "media box",
+      "model": "Vero V",
+      "vlan": "lan",
+      "ports": [
+        { "id": "eth0", "untagged": "lan" }
+      ],
+      "notes": "OSMC box per owner; cabled to the main switch. No lease/IP recorded in the 2026-11-06 discovery — add once known."
+    }
+  ],
+  "links": [
+    {
+      "id": "internet-mymodem",
+      "kind": "tunnel",
+      "a": { "node": "internet", "port": "wan" },
+      "b": { "node": "mymodem", "port": "wan" }
+    },
+    {
+      "id": "mymodem-switch",
+      "kind": "cable",
+      "a": { "node": "mymodem", "port": "lan1" },
+      "b": { "node": "switch", "port": "p1" }
+    },
+    {
+      "id": "switch-rasphermes",
+      "kind": "cable",
+      "a": { "node": "switch", "port": "p2" },
+      "b": { "node": "rasphermes", "port": "eth0" }
+    },
+    {
+      "id": "switch-vero",
+      "kind": "cable",
+      "a": { "node": "switch", "port": "p3" },
+      "b": { "node": "vero", "port": "eth0" }
+    },
+    {
+      "id": "mymodem-truenas",
+      "kind": "cable",
+      "a": { "node": "mymodem", "port": "lan2" },
+      "b": { "node": "truenas", "port": "eth0" }
+    },
+    {
+      "id": "wifi-control-10",
+      "kind": "wireless",
+      "a": { "node": "mymodem" },
+      "b": { "node": "rpi-control-10" },
+      "vlan": "lan"
+    },
+    {
+      "id": "wifi-rog-flow14",
+      "kind": "wireless",
+      "a": { "node": "mymodem" },
+      "b": { "node": "rog-flow14" },
+      "vlan": "lan"
+    },
+    {
+      "id": "wifi-manjaro",
+      "kind": "wireless",
+      "a": { "node": "mymodem" },
+      "b": { "node": "manjaro" },
+      "vlan": "lan"
+    },
+    {
+      "id": "wifi-macbook",
+      "kind": "wireless",
+      "a": { "node": "mymodem" },
+      "b": { "node": "macbook" },
+      "vlan": "lan"
+    },
+    {
+      "id": "b535-control10",
+      "kind": "cable",
+      "a": { "node": "b535", "port": "p1" },
+      "b": { "node": "rpi-control-10", "port": "eth0" },
+      "speed": "1G",
+      "label": "planned"
+    }
+  ]
+}
