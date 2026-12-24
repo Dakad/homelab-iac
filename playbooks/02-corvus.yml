@@ -69,14 +69,13 @@
           (it is bundled with the `ansible` pip package on many installs.)
 
     # ---------------------------------------------------------------------
-    # 0. PREREQUISITE: run the DuckDNS play first.
+    # 0. PREREQUISITE: the DuckDNS play must run first.
     #
-    # Ansible has no native "play B is a prerequisite of play A", so we call
-    # the duckdns playbook as an ordered task here. This means running THIS
-    # play automatically runs the duckdns play first. The guard (task #1)
-    # then verifies the prerequisite actually completed.
+    # Ordering is handled by mise: play:corvus has depends = ["play:duckdns"],
+    # so `mise run play:corvus` runs the duckdns play first. The guard below
+    # then verifies the prerequisite actually landed on the target.
     #
-    # Also works the manual way:
+    # Manual invocation (duckdns first):
     #   ansible-playbook playbooks/01-duckdns.yml playbooks/02-corvus.yml
     # ---------------------------------------------------------------------
     # Check the file on the TARGET host, not the controller. `lookup("file", ...)`
@@ -87,18 +86,6 @@
         path: /etc/duckdns/duckdns.env
       register: duckdns_env
       changed_when: false
-
-    - name: Run the DuckDNS prerequisite play first (only if not set up yet)
-      command:
-        cmd: >-
-          ansible-playbook playbooks/01-duckdns.yml
-        env:
-          ANSIBLE_CONFIG: "{{ playbook_dir }}/ansible.cfg"
-      tags:
-        - corvus
-      run_once: true
-      when:
-        - not duckdns_env.stat.exists
 
     # ---------------------------------------------------------------------
     # 1. Guard: fail loudly if the DuckDNS prerequisite didn't complete.
