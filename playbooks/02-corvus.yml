@@ -21,7 +21,6 @@
     - proxy
 
   vars:
-    CORVUS_DATA_DIR: "/data/corvus"
     # Names/IPs advertised to the Corvus admin console. Only used when the
     # console has TLS enabled; ignored for plain HTTP (current phase). Set this
     # to the PUBLIC address you'll reach the console at when you enable HTTPS,
