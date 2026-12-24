@@ -79,6 +79,15 @@
     # Also works the manual way:
     #   ansible-playbook playbooks/01-duckdns.yml playbooks/02-corvus.yml
     # ---------------------------------------------------------------------
+    # Check the file on the TARGET host, not the controller. `lookup("file", ...)`
+    # in a `when`/`assert` evaluates locally (on the control node), where
+    # /etc/duckdns/duckdns.env does not exist — so it must be a remote `stat`.
+    - name: Check whether the DuckDNS prerequisite is already in place (on the target)
+      ansible.builtin.stat:
+        path: /etc/duckdns/duckdns.env
+      register: duckdns_env
+      changed_when: false
+
     - name: Run the DuckDNS prerequisite play first (only if not set up yet)
       command:
         cmd: >-
@@ -89,7 +98,7 @@
         - corvus
       run_once: true
       when:
-        - lookup("file", "/etc/duckdns/duckdns.env", errors="skip") is none
+        - not duckdns_env.stat.exists
 
     # ---------------------------------------------------------------------
     # 1. Guard: fail loudly if the DuckDNS prerequisite didn't complete.
@@ -97,7 +106,7 @@
     - name: "Guard: verify the DuckDNS prerequisite (token env file) is in place"
       assert:
         that:
-          - lookup("file", "/etc/duckdns/duckdns.env", errors="skip") is not none
+          - duckdns_env.stat.exists
         fail_msg: |
           DuckDNS prerequisite not found at /etc/duckdns/duckdns.env.
           Run the duckdns play first:
@@ -110,12 +119,28 @@
     # 1. Persistent data volume. The container runs as uid/gid 10001, so chown it.
     #    We only create the volume + ownership — we never touch the image.
     # ---------------------------------------------------------------------
-    - name: Ensure the Corvus data volume exists (owned by the container user)
+    # NOTE: the podman_volume module's uid/gid params require podman >= 5.6.0 —
+    # the module hard-fails on older binaries with "Parameter --gid is supported
+    # from podman version 5.6.0 only". rasphermes runs 5.4.2, so we create the
+    # volume plain here and chown its data directory in the tasks below.
+    - name: Ensure the Corvus data volume exists
       containers.podman.podman_volume:
         state: present
         name: app_data
+
+    - name: Resolve the Corvus volume mountpoint
+      ansible.builtin.command:
+        cmd: podman volume inspect app_data
+      register: corvus_volume_inspect
+      changed_when: false
+
+    - name: Ensure the volume data directory is owned by the container user (10001)
+      ansible.builtin.file:
+        path: "{{ (corvus_volume_inspect.stdout | from_json)[0]['Mountpoint'] }}"
+        state: directory
         owner: "10001"
-        gid: "10001"
+        group: "10001"
+        mode: "0755"
 
     # ---------------------------------------------------------------------
     # 2. The running container. This is the declarative source of truth: what
@@ -174,9 +199,12 @@
     # 6. Bring the service (re)up via the generated systemd unit.
     #    Restarting just re-applies the declarative config above.
     # ---------------------------------------------------------------------
+    # The generated POD unit is named <pod_prefix><separator><podname> = "pod" +
+    # "-" + "corvus" => pod-corvus.service (see podman-generate-systemd(1)).
+    # systemctl must target the pod unit, not the individual container unit.
     - name: (Re)start Corvus via the generated systemd unit
       ansible.builtin.systemd:
-        name: corvus-app-web.service
+        name: pod-corvus.service
         state: started
       register: corvus_up
       changed_when: true
