@@ -12,6 +12,9 @@ python = "3.15.2"
 yamllint = "1.36.2"
 ansible = "15.0.0"
 
+[env]
+_.file = ".env.local"
+
 [tasks.yaml]
 description = "Lint YAML files with yamllint"
 run = "yamllint ./*.yml"
