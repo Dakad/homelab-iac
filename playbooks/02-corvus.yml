@@ -182,6 +182,7 @@
     - name: Generate systemd units for the Corvus pod
       containers.podman.podman_pod:
         state: created
+        name: corvus
         generate_systemd:
           path: /etc/systemd/system
           restart_policy: always
