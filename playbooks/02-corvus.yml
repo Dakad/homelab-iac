@@ -3,8 +3,9 @@
 # Corvus (edge reverse proxy + WAF) on rasphermes, managed by Ansible.
 #
 # This playbook does NOT install the Corvus image or track it. Images move;
-# Ansible manages the *declarative* bits (the persistent data volume + ownership)
-# and lets Podman pull/upgrade the image itself.
+# Ansible manages the *declarative* bits (the host-visible data dir at
+# /var/lib/corvus + ownership, the nightly backup) and lets Podman pull/
+# upgrade the image itself.
 #
 # We bring the service up with the containers.podman modules (image, pod, volume,
 # container) plus generate_systemd (auto-restart units), NOT a plain `docker compose`
@@ -111,31 +112,65 @@
         success_msg: "DuckDNS prerequisite OK (/etc/duckdns/duckdns.env present)"
 
     # ---------------------------------------------------------------------
-    # 1. Persistent data volume. The container runs as uid/gid 10001, so chown it.
-    #    We only create the volume + ownership — we never touch the image.
+    # 1. External data directory — a plain host dir bind-mounted into the
+    #    container at /data, NOT a podman named volume. Everything Corvus
+    #    persists (corvus.db, secrets/, certs/, nginx/, history/, geoip/)
+    #    lives under /var/lib/corvus on the host: visible to `ls`/backups,
+    #    survives `podman volume rm`/prune, and is the single source the
+    #    nightly backup job (section 8) tars. The container runs as
+    #    uid/gid 10001, so the dir is owned by 10001.
     # ---------------------------------------------------------------------
-    # NOTE: the podman_volume module's uid/gid params require podman >= 5.6.0 —
-    # the module hard-fails on older binaries with "Parameter --gid is supported
-    # from podman version 5.6.0 only". rasphermes runs 5.4.2, so we create the
-    # volume plain here and chown its data directory in the tasks below.
-    - name: Ensure the Corvus data volume exists
-      containers.podman.podman_volume:
-        state: present
-        name: app_data
-
-    - name: Resolve the Corvus volume mountpoint
-      ansible.builtin.command:
-        cmd: podman volume inspect app_data
-      register: corvus_volume_inspect
-      changed_when: false
-
-    - name: Ensure the volume data directory is owned by the container user (10001)
+    - name: Ensure the Corvus data directory exists (host-visible, owned by the container user)
       ansible.builtin.file:
-        path: "{{ (corvus_volume_inspect.stdout | from_json)[0]['Mountpoint'] }}"
+        path: /var/lib/corvus
         state: directory
         owner: "10001"
         group: "10001"
         mode: "0755"
+
+    # One-time migration off the old named volume `app_data`. Self-guarding:
+    # it only fires while the bind dir is EMPTY and the old volume still
+    # exists — after the copy the dir is non-empty, so it never re-fires.
+    # The old volume is deliberately LEFT IN PLACE (not removed) so you can
+    # verify the new stack, then drop it by hand:
+    #   podman volume rm app_data
+    - name: Check whether the old named volume still exists
+      ansible.builtin.command:
+        cmd: podman volume inspect app_data
+      register: corvus_legacy_volume
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether the bind dir is empty (migration needed?)
+      ansible.builtin.find:
+        paths: /var/lib/corvus
+        file_type: any
+        hidden: true
+      register: corvus_bindir_contents
+      when: corvus_legacy_volume.rc == 0
+
+    - name: Migrate the old volume's contents into /var/lib/corvus (one-time)
+      when:
+        - corvus_legacy_volume.rc == 0
+        - corvus_bindir_contents.matched | default(0) == 0
+      block:
+        # SQLite must not be copied while live — stop the gateway for the copy.
+        - name: Stop the gateway during migration
+          ansible.builtin.systemd:
+            name: container-app-web.service
+            state: stopped
+
+        - name: Copy the volume contents into the bind dir (preserving ownership)
+          ansible.builtin.command:
+            cmd: >-
+              cp -a
+              {{ (corvus_legacy_volume.stdout | from_json)[0]['Mountpoint'] }}/.
+              /var/lib/corvus/
+
+        - name: Bring the gateway back up
+          ansible.builtin.systemd:
+            name: container-app-web.service
+            state: started
 
     # ---------------------------------------------------------------------
     # 2. The running container. This is the declarative source of truth: what
@@ -195,8 +230,11 @@
         # gateway crash-loops, with it it binds and serves.
         sysctl:
           net.ipv4.ip_unprivileged_port_start: "0"
+        # Bind mount of the host-visible data dir (section 1) — replaces the
+        # old named volume `app_data`. No :z label needed (DietPi has no
+        # SELinux); the dir is pre-created and owned by 10001 above.
         volume:
-          - "app_data:/data"
+          - "/var/lib/corvus:/data"
         env:
           CORVUS_ADMIN_HOSTS: "{{ corvus_admin_hosts | default('corvus.rasphermes.home,corvus.duckdns.org') }}"
           # One-time setup token from the vault (group_vars/all/corvus.yml.vault).
@@ -282,3 +320,38 @@
         timeout: 120
       register: corvus_up_check
       until: corvus_up_check is succeeded
+
+    # ---------------------------------------------------------------------
+    # 8. Nightly backup of the WHOLE data dir — local on the Pi only (user
+    #    decision 2026-12-25). Tars /var/lib/corvus into /var/backups/corvus,
+    #    keeping the newest 14 archives. Protects against volume deletion /
+    #    corruption, NOT against SD-card death (same card holds the original).
+    # ---------------------------------------------------------------------
+    - name: Ensure the backup directory exists
+      ansible.builtin.file:
+        path: /var/backups/corvus
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the Corvus backup script
+      ansible.builtin.copy:
+        src: ../scripts/corvus_backup.sh
+        dest: /usr/local/bin/corvus_backup.sh
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Render the Corvus backup cron.d entry
+      ansible.builtin.copy:
+        src: ../files/cron/corvus-backup.cron.j2
+        dest: /etc/cron.d/corvus-backup
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Restart cron so it picks up the new entry
+      ansible.builtin.service:
+        name: cron
+        state: restarted

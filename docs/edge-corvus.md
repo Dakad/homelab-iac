@@ -38,26 +38,39 @@ Internet
 
 **Image:** `ghcr.io/corvus-gateway/gateway:1.12.2` — pinned to the latest **stable** release. Note the GHCR package is named `gateway`, not `corvus` (the GitHub *repo* is `corvus-gateway/corvus`, but it publishes as `ghcr.io/corvus-gateway/gateway`). `ghcr.io` = GitHub Container Registry. We do **not** use `:latest`: a pin means a bad upgrade can't silently break your proxy, and you can see exactly what Ansible deploys. (There are `-rc.1` release candidates, but RCs are untested — pin the stable line for now.)
 
-**Why Ansible manages the volume, not the image?**
+**Why Ansible manages the data dir, not the image?**
 Docker images move (tag `latest` changes). If Ansible tried to `podman pull` and diff the image, every run would "change" it. The right split:
 
-- **Ansible** owns the _declarative_ config: Podman volume + ownership + the container's ports/env/user.
+- **Ansible** owns the _declarative_ config: the host data dir + ownership + the container's ports/env/user.
 - **Podman** owns the _runtime_: pull the image, apply the container config, upgrade.
 
 That's why the playbook (`playbooks/02-corvus.yml`) uses the `containers.podman` modules:
 
 1. installs `podman` and the `containers.podman` collection if not present,
-2. creates the `app_data` volume and `chown`s it to the container's user (`10001`),
+2. ensures the host data dir `/var/lib/corvus` exists, owned by the container's user (`10001`),
 3. pulls the pinned image `ghcr.io/corvus-gateway/gateway:1.12.2` (host auto-detects the Pi's arch),
-4. creates the `corvus` pod (publishes `80/443/9443`) and the `app-web` container
-   (uid/gid `10001`, `app_data:/data`, env),
+4. creates the `corvus` pod (publishes `18080/443/9443`) and the `app-web` container
+   (uid/gid `10001`, bind mount `/var/lib/corvus:/data`, env),
 5. generates systemd units with `restart_policy: always` and starts the service,
-6. waits until `:9443` answers.
+6. waits until `:18080` answers,
+7. installs the nightly whole-dir backup (`/usr/local/bin/corvus_backup.sh` +
+   `/etc/cron.d/corvus-backup`, 03:15 daily): tars everything under
+   `/var/lib/corvus` into `/var/backups/corvus`, keeping the newest 14.
+   Local-only by design — protects against volume deletion/corruption, not
+   against SD-card death (the original lives on the same card).
 
 No `docker compose` file is copied or re-applied — an upgrade just happens when you
 re-run the play and the image version changes.
 
-**`user: "10001:10001"`** — the Corvus image runs as unprivileged uid/gid `10001` and owns `./data`. We must create that dir with the same owner before binding it in, otherwise the container can't write its db/secrets.
+**`user: "10001:10001"`** — the Corvus image runs as unprivileged uid/gid `10001` and owns its data dir. We must create that dir with the same owner before binding it in, otherwise the container can't write its db/secrets.
+
+**Data lives on the host, not in a named volume.** The whole Corvus data dir
+(`corvus.db`, `secrets/`, `certs/`, `nginx/`, `history/`, `geoip/`) is the
+plain host directory `/var/lib/corvus`, bind-mounted at `/data`. It replaced
+the old podman named volume `app_data` (the playbook migrates the old volume's
+contents one-time, then leaves the volume in place for you to verify and drop:
+`podman volume rm app_data`). Being a host dir means `ls`/`tar`/`rsync` see it
+directly — that's what the nightly backup tars.
 
 ## DuckDNS (dynamic DNS)
 

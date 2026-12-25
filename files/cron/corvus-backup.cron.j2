@@ -1,0 +1,8 @@
+# Managed by Ansible — do not edit by hand.
+# Corvus whole-data-dir backup: nightly at 03:15. Tars /var/lib/corvus into
+# /var/backups/corvus (local-only, keeps newest 14). See scripts/corvus_backup.sh
+# and docs/edge-corvus.md.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=dietpi
+15 3 * * * /usr/local/bin/corvus_backup.sh >> /var/log/corvus_backup.log 2>&1
