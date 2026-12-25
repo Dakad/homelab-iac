@@ -57,7 +57,7 @@
     - name: "Guard: fail loudly if the containers.podman collection is missing"
       ansible.builtin.assert:
         that:
-          - "{{ (probe.failed | default(false) | bool) | ternary(false, true) }}"
+          - not (probe.failed | default(false) | bool)
         success_msg: "containers.podman collection OK"
         fail_msg: |
           The containers.podman collection is NOT available on this host, but
@@ -172,7 +172,7 @@
           # The pod uses a private network namespace, so 127.0.0.1 inside the
           # container is the container's own loopback — not rasphermes's Pi-hole.
           # Point at the host's LAN address (gathered fact) instead.
-          CORVUS_RESOLVER: "{{ ansible_default_ipv4.address }}:53"
+          CORVUS_RESOLVER: "{{ ansible_facts['default_ipv4']['address'] }}:53"
           CORVUS_UPDATE_CHECK: "false"
 
     # ---------------------------------------------------------------------
