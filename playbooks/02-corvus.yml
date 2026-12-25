@@ -19,14 +19,23 @@
     - corvus
     - edge
     - proxy
+  # The one-time CORVUS_SETUP_TOKEN is a secret: it lives in a VAULT-ENCRYPTED
+  # vars file (group_vars/all/corvus.yml.vault, gitignored like the duckdns
+  # one). The vault password comes from the macOS keychain via bin/vault-pass.sh.
+  # Corvus only uses the token while NO administrator exists — dormant once
+  # you've signed up, but it makes a post-wipe first start deterministic
+  # (known token instead of journal-diving). Recreate/rotate with:
+  #   ansible-vault view group_vars/all/corvus.yml.vault   # inspect
+  #   ansible-vault edit group_vars/all/corvus.yml.vault   # change
+  vars_files:
+    - ../group_vars/all/corvus.yml.vault
 
   vars:
-    # Names/IPs advertised to the Corvus admin console. Only used when the
-    # console has TLS enabled; ignored for plain HTTP (current phase). Set this
-    # to the PUBLIC address you'll reach the console at when you enable HTTPS,
-    # e.g. "corvus.rasphermes.home,corvus.duckdns.org". Leave unset to use the
-    # compose-file default.
-    corvus_admin_hosts: "corvus.rasphermes.home,corvus.duckdns.org"
+    # Names/IPs advertised in the admin console's self-signed certificate SANs.
+    # The console is TLS-only since 1.12.x; adding a name regenerates the
+    # self-signed cert (new key) at the next start. Entries are hostnames or
+    # IPs without scheme/port/path; anything else is dropped with a log warning.
+    corvus_admin_hosts: "rasphermes.home,corvus.rasphermes.home,corvus.duckdns.org"
 
   tasks:
     - name: Ensure Podman is installed
@@ -190,6 +199,11 @@
           - "app_data:/data"
         env:
           CORVUS_ADMIN_HOSTS: "{{ corvus_admin_hosts | default('corvus.rasphermes.home,corvus.duckdns.org') }}"
+          # One-time setup token from the vault (group_vars/all/corvus.yml.vault).
+          # Corvus only uses it while NO administrator exists — dormant now, but
+          # it makes a post-wipe first start deterministic instead of journal-diving.
+          # Stored (not regenerated per run), so it is stable across playbook runs.
+          CORVUS_SETUP_TOKEN: "{{ CORVUS_SETUP_TOKEN }}"
           # The pod uses a private network namespace, so 127.0.0.1 inside the
           # container is the container's own loopback — not rasphermes's Pi-hole.
           # Point at the host's LAN address (gathered fact) instead.
