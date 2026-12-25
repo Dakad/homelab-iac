@@ -215,12 +215,14 @@
       changed_when: true
 
     # ---------------------------------------------------------------------
-    # 7. Sanity check: is Corvus answering on the admin console port (9443)?
+    # 7. Sanity check: is the Corvus GATEWAY answering on :18080?
+    #    Deliberately not :9443 — the admin console stays up even while the
+    #    gateway is down, so it cannot detect a failed gateway bind.
     # ---------------------------------------------------------------------
-    - name: Verify the Corvus admin console is reachable on :9443
+    - name: Verify the Corvus gateway is reachable on :18080
       wait_for:
         host: 127.0.0.1
-        port: 9443
+        port: 18080
         timeout: 120
       register: corvus_up_check
       until: corvus_up_check is succeeded
