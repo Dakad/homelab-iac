@@ -154,6 +154,18 @@
           - "18080:80"
           - "443:443"
           - "9443:9443"
+        # Regenerate the pod's systemd unit on EVERY run. Its ExecStart references
+        # the infra container by name (<pod-id>-infra), which changes whenever the
+        # pod is recreated — a stale unit bricks the systemd task below with
+        # "no container with name or ID ... found" (exit 125, restart loop). The
+        # module rewrites the unit file unconditionally (even on ok/idempotent
+        # runs), so this also self-heals after manual interference such as
+        # `podman rm` of the infra container. NOTE: this generate also rewrites
+        # container-app-web.service (without the After= ordering); the container
+        # task below runs later and restores its own version — last writer wins.
+        generate_systemd:
+          path: /etc/systemd/system
+          restart_policy: always
 
     # ---------------------------------------------------------------------
     # 4. The application container (uid/gid 10001, persistent volume).
@@ -213,6 +225,36 @@
         - container-app-web.service
       register: corvus_up
       changed_when: true
+
+    # ---------------------------------------------------------------------
+    # 6b. Network-namespace consistency. The pod's infra container owns the
+    #     shared netns AND the published ports (:18080/:443/:9443); app-web
+    #     joins that netns when it starts. If the infra was (re)started after
+    #     app-web started — this run just started it from exited, or it was
+    #     removed/recreated by hand — app-web is running in an orphaned netns
+    #     and the published ports lead nowhere. Detect that via start times
+    #     (infra newer than app-web) and restart app-web so it re-joins the
+    #     infra's current netns.
+    # ---------------------------------------------------------------------
+    - name: Get the corvus pod id (infra container is named <pod-id[:12]>-infra)
+      ansible.builtin.command:
+        cmd: podman pod inspect corvus
+      register: corvus_pod_inspect
+      changed_when: false
+
+    - name: Inspect app-web and the pod infra container
+      ansible.builtin.command:
+        cmd: podman inspect app-web {{ (corvus_pod_inspect.stdout | from_json)[0].Id[:12] }}-infra
+      register: corvus_ns_inspect
+      changed_when: false
+
+    - name: Restart app-web if it runs in a stale network namespace
+      ansible.builtin.systemd:
+        name: container-app-web.service
+        state: restarted
+      when: >-
+        (corvus_ns_inspect.stdout | from_json)[0]['State']['Status'] == 'running'
+        and (corvus_ns_inspect.stdout | from_json)[1]['State']['StartedAt'] > (corvus_ns_inspect.stdout | from_json)[0]['State']['StartedAt']
 
     # ---------------------------------------------------------------------
     # 7. Sanity check: is the Corvus GATEWAY answering on :18080?
