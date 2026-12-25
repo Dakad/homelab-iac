@@ -174,30 +174,34 @@
           # Point at the host's LAN address (gathered fact) instead.
           CORVUS_RESOLVER: "{{ ansible_facts['default_ipv4']['address'] }}:53"
           CORVUS_UPDATE_CHECK: "false"
-
-    # ---------------------------------------------------------------------
-    # 5. Generate systemd units so the pod is auto-restarted (matches the old
-    #    `restart: unless-stopped` behaviour).
-    # ---------------------------------------------------------------------
-    - name: Generate systemd units for the Corvus pod
-      containers.podman.podman_pod:
-        state: created
-        name: corvus
+        # Generate the container's own systemd unit (container-app-web.service;
+        # "container" is podman's default unit prefix). This — not the pod unit —
+        # is what actually runs app-web. `after` orders it behind the pod unit at
+        # boot, so the infra container (network-namespace holder) comes up first.
         generate_systemd:
           path: /etc/systemd/system
           restart_policy: always
+          after:
+            - pod-corvus.service
 
     # ---------------------------------------------------------------------
-    # 6. Bring the service (re)up via the generated systemd unit.
-    #    Restarting just re-applies the declarative config above.
+    # 6. Bring the service (re)up via the generated systemd units.
+    #    Two units, two jobs:
+    #      - pod-corvus.service        -> the pod's infra container (holds the
+    #                                     shared network namespace)
+    #      - container-app-web.service -> the Corvus gateway itself
+    #    Enabling both gives boot persistence — the podman equivalent of the
+    #    old docker `restart: unless-stopped`.
     # ---------------------------------------------------------------------
-    # The generated POD unit is named <pod_prefix><separator><podname> = "pod" +
-    # "-" + "corvus" => pod-corvus.service (see podman-generate-systemd(1)).
-    # systemctl must target the pod unit, not the individual container unit.
-    - name: (Re)start Corvus via the generated systemd unit
+    - name: (Re)start & enable the Corvus systemd units
       ansible.builtin.systemd:
-        name: pod-corvus.service
+        name: "{{ item }}"
         state: started
+        enabled: true
+        daemon_reload: true
+      loop:
+        - pod-corvus.service
+        - container-app-web.service
       register: corvus_up
       changed_when: true
 
