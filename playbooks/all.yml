@@ -12,3 +12,5 @@
   import_playbook: "01-duckdns.yml"
 - name: "corvus"
   import_playbook: "02-corvus.yml"
+- name: "corvus-https"
+  import_playbook: "02b-corvus-https.yml"

@@ -117,6 +117,15 @@ depends = ["play:duckdns"]
 run = "ansible-playbook --limit rasphermes playbooks/02-corvus.yml"
 alias = "ansible:corvus"
 
+[tasks."play:corvus-https"]
+description = "Issue the Corvus HTTPS certificate via DuckDNS DNS-01 (needs CORVUS_API_TOKEN in group_vars/all/corvus.yml.vault)"
+# Prerequisite: an API token created in the console (Settings -> API tokens,
+# role operator) and stored in the vault. DNS-01 validation needs no inbound
+# port, so this works before any router forwarding exists.
+depends = ["play:corvus"]
+run = "ansible-playbook --limit rasphermes playbooks/02b-corvus-https.yml"
+alias = "ansible:corvus-https"
+
 [tasks."play:full"]
 description = "Run the full playbook (all plays)"
 run = "ansible-playbook playbooks/all.yml"

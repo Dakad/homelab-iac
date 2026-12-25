@@ -1,0 +1,251 @@
+---
+# ============================================================================
+# Corvus HTTPS via DuckDNS DNS-01 — issues a Let's Encrypt certificate for
+# rasphermes.duckdns.org (and, later, per-service subdomains like
+# hermes.rasphermes.duckdns.org) through Corvus's built-in DuckDNS DNS-01
+# provider, driven entirely through the console's JSON API.
+#
+# PREREQUISITE (once, interactive — an API token can only be created in the
+# console, never by a token):
+#   1. Sign in to the console: https://rasphermes.home:9443
+#   2. Settings -> API tokens -> create one (role: operator is enough)
+#   3. Store it in the vault (never in git, never in chat):
+#        ansible-vault edit group_vars/all/corvus.yml.vault
+#      adding the line:  CORVUS_API_TOKEN: cvs_...
+#   4. mise run play:corvus-https
+#
+# Why DNS-01 and not HTTP-01: validation needs NO inbound port. Corvus writes
+# a _acme-challenge TXT record through the DuckDNS API (the same account token
+# the hourly A-record updater uses). The updater never sends clear=true and the
+# TXT and A parameters are independent, so the two never fight. DNS-01 also
+# works while the router forwards nothing (LAN-only phase) and for names that
+# are not reachable from the internet yet.
+#
+# DuckDNS quirk (from its API spec): a TXT record set on a name applies to
+# that name AND all its sub-subdomains — registering the family once covers
+# every per-service subdomain added later.
+# ============================================================================
+
+- hosts: rasphermes
+  become: true
+  gather_facts: false
+  name: Issue Corvus HTTPS certificates via DuckDNS DNS-01
+  vars_files:
+    - ../group_vars/all/corvus.yml.vault    # CORVUS_API_TOKEN (added after first console login)
+    - ../group_vars/all/duckdns.yml.vault  # DUCKDNS_TOKEN (the DNS-01 provider credential)
+
+  vars:
+    corvus_api: "https://127.0.0.1:9443/api"
+    # The console's self-signed certificate is its own trust anchor; the uri
+    # module verifies against it (never validate_certs: false). The file is
+    # regenerated with a new key whenever CORVUS_ADMIN_HOSTS changes —
+    # ca_path re-reads it on every call, so it stays correct.
+    corvus_console_ca: "/var/lib/corvus/certs/default/fullchain.pem"
+    corvus_acme_email: "3106338+Dakad@users.noreply.github.com"
+    # Flip to true while experimenting: Let's Encrypt's staging CA has no rate
+    # limits, but browsers don't trust its certificates.
+    corvus_acme_staging: false
+    # Names to secure. Each registered/resolvable DuckDNS name gets its own
+    # certificate entry; DuckDNS has no wildcards. corvus.rasphermes.duckdns.org
+    # resolves publicly as a sub-subdomain of the registered rasphermes name
+    # (verified 2026-12-25: any *.rasphermes.duckdns.org A-queries answer with
+    # the registered IP), so no extra DuckDNS registration is needed for it.
+    corvus_https_domains:
+      - "rasphermes.duckdns.org"
+      - "corvus.rasphermes.duckdns.org"
+
+  tasks:
+    # ---------------------------------------------------------------------
+    # 1. Guards
+    # ---------------------------------------------------------------------
+    - name: "Guard: the Corvus API token must be in the vault"
+      assert:
+        that:
+          - CORVUS_API_TOKEN | default('') | length > 0
+        fail_msg: |
+          CORVUS_API_TOKEN is not set in group_vars/all/corvus.yml.vault.
+          1. Sign in to the console: https://rasphermes.home:9443
+          2. Settings -> API tokens -> create one (role: operator)
+          3. ansible-vault edit group_vars/all/corvus.yml.vault
+             add the line: CORVUS_API_TOKEN: cvs_...
+          4. re-run: mise run play:corvus-https
+        success_msg: "Corvus API token present"
+
+    - name: Wait for the Corvus console to answer on :9443
+      wait_for:
+        host: 127.0.0.1
+        port: 9443
+        timeout: 60
+
+    - name: Verify the API token works (GET /api/auth/me)
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/auth/me"
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+      register: corvus_auth
+      failed_when: corvus_auth.status | default(0) != 200
+
+    - name: Confirm Corvus lists DuckDNS as a DNS-01 provider
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/acme/dns-providers"
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+      register: corvus_providers
+      failed_when: corvus_providers.status | default(0) != 200
+
+    - name: "Guard: the duckdns DNS-01 provider is available"
+      assert:
+        that:
+          - corvus_providers.json | selectattr('id', 'equalto', 'duckdns') | list | length > 0
+        fail_msg: "Corvus does not list a duckdns DNS-01 provider — unexpected for 1.12.2"
+        success_msg: "DuckDNS DNS-01 provider available"
+
+    # ---------------------------------------------------------------------
+    # 2. DNS credential: saved once, encrypted in Corvus, never shown again.
+    #    Create-if-absent only — the stored secret can't be read back, so a
+    #    rotated DuckDNS token needs a replace (console: DNS credentials ->
+    #    Replace secret, or DELETE then re-run this play).
+    # ---------------------------------------------------------------------
+    - name: List saved DNS credentials
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/dns-credentials"
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+      register: corvus_dns_creds
+      changed_when: false
+
+    - name: Save the DuckDNS DNS credential
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/dns-credentials"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+        # POST creates -> 201, not the uri module's default 200.
+        status_code: [200, 201]
+        body_format: json
+        body:
+          provider: duckdns
+          name: duckdns
+          # certbot-style key = value lines (NPM-compatible format)
+          credentials: "dns_duckdns_token = {{ DUCKDNS_TOKEN }}"
+      when: corvus_dns_creds.json | selectattr('provider', 'equalto', 'duckdns') | list | length == 0
+
+    - name: Resolve the DuckDNS DNS credential id
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/dns-credentials"
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+      register: corvus_dns_creds_after
+      changed_when: false
+
+    - name: Remember the credential id
+      ansible.builtin.set_fact:
+        corvus_dns_credential_id: "{{ (corvus_dns_creds_after.json | selectattr('provider', 'equalto', 'duckdns') | list | first).id }}"
+
+    # ---------------------------------------------------------------------
+    # 3. The certificate: order once, then poll until Let's Encrypt has seen
+    #    the TXT record. Issuance runs in the background; the docs say a
+    #    minute or two typically, Corvus waits up to 10 min for propagation.
+    # ---------------------------------------------------------------------
+    - name: List existing certificates
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/certificates"
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+      register: corvus_certs_before
+      changed_when: false
+
+    # A failed order leaves an error-status row behind, and it stays forever.
+    # The wait loop below treats ANY error row as terminal, so a stale one from
+    # an earlier run would exit it on the first poll and mask the new order.
+    # Delete error rows for the target domains first; then error>0 in the loop
+    # can only mean the order just placed actually failed.
+    - name: Delete stale error-status certificates for the target domains
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/certificates/{{ item.id }}"
+        method: DELETE
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+        status_code: [200, 204]
+      loop: "{{ corvus_certs_before.json | selectattr('status', 'equalto', 'error') | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      when: (item.domains | default([]) | intersect(corvus_https_domains)) | length > 0
+
+    - name: Order the Let's Encrypt certificate(s) (DNS-01 via DuckDNS)
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/certificates/acme"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+        # Creation endpoint — same 201-vs-200 lesson as above; accept any 2xx.
+        status_code: [200, 201, 202]
+        body_format: json
+        body:
+          domains: ["{{ item }}"]
+          challenge: dns-01
+          dns_provider: duckdns
+          # int, not "1": jinja2_native is on (verified), so this serialises
+          # as a JSON number the API's int field accepts.
+          dns_credential_id: "{{ corvus_dns_credential_id | int }}"
+          email: "{{ corvus_acme_email }}"
+          staging: "{{ corvus_acme_staging }}"
+      loop: "{{ corvus_https_domains }}"
+      loop_control:
+        label: "{{ item }}"
+      # One order per NAME, not per list: a cert covers a set of SANs and any
+      # name no valid cert covers needs its own order (DuckDNS has no
+      # wildcards). The per-name guard keeps re-runs idempotent: names that
+      # already hold a valid cert are skipped, so adding a name to the list
+      # orders exactly the new one.
+      when: >-
+        item not in (corvus_certs_before.json | selectattr('status', 'equalto', 'valid')
+        | selectattr('domains', 'defined') | map(attribute='domains') | flatten | default([]))
+
+    - name: Wait for the certificate to become valid (TXT propagation + LE check)
+      ansible.builtin.uri:
+        url: "{{ corvus_api }}/certificates"
+        headers:
+          Authorization: "Bearer {{ CORVUS_API_TOKEN }}"
+        ca_path: "{{ corvus_console_ca }}"
+      register: corvus_certs_poll
+      until: >-
+        corvus_certs_poll.json is defined and
+        (
+          (corvus_https_domains | difference(corvus_certs_poll.json | selectattr('status', 'equalto', 'valid')
+           | selectattr('domains', 'defined') | map(attribute='domains') | flatten | default([])) | length) == 0
+          or
+          (corvus_certs_poll.json | selectattr('status', 'equalto', 'error')
+           | selectattr('domains', 'defined') | map(attribute='domains') | flatten | default([])
+           | intersect(corvus_https_domains) | length) > 0
+        )
+      retries: 40
+      delay: 15
+
+    - name: "Guard: issuance must have succeeded"
+      assert:
+        that:
+          - (corvus_https_domains | difference(corvus_certs_poll.json | selectattr('status', 'equalto', 'valid')
+             | selectattr('domains', 'defined') | map(attribute='domains') | flatten | default([])) | length) == 0
+        fail_msg: >-
+          Certificate issuance incomplete for:
+          {{ corvus_https_domains | difference(corvus_certs_poll.json | selectattr('status', 'equalto', 'valid')
+             | selectattr('domains', 'defined') | map(attribute='domains') | flatten | default([])) | list }};
+          CA error: {{ (corvus_certs_poll.json | selectattr('status', 'equalto', 'error') | list | first).last_error | default('none — still pending, re-run later') }}
+        success_msg: "Let's Encrypt certificate valid for every listed name"
+
+    - name: Report the certificate(s) now in force
+      ansible.builtin.debug:
+        msg: >-
+          domains={{ corvus_certs_poll.json | selectattr('status', 'equalto', 'valid')
+          | map(attribute='domains') | list }}
+          not_after={{ corvus_certs_poll.json | selectattr('status', 'equalto', 'valid')
+          | map(attribute='not_after') | list }}

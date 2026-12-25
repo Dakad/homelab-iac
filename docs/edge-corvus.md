@@ -83,10 +83,44 @@ The home ISP reassigns the public IP. DuckDNS gives you a free domain (`yourname
 
 **Who writes the record?** Only one process can be the writer per subdomain. We chose **rasphermes** as the updater: an hourly cron runs the script, which curls DuckDNS only when the IP actually changed. The token lives on rasphermes in a local env file, never in this repo.
 
-**Why Corvus doesn't need the token (this phase):**
-Corvus issues certs via **DNS-01** — it must _write a TXT record into DuckDNS_ to prove ownership. That needs the DuckDNS write token. But we're doing **plain HTTP forwarding**, no certs. So Corvus never talks to DuckDNS. The only things touching DuckDNS are the cron updater and the dashboard.
+## HTTPS via DuckDNS DNS-01 (playbooks/02b-corvus-https.yml)
 
-**When you later want wildcard certs** (`*.duckdns.org`), Corvus would need the token too. Then the token (currently on rasphermes) is shared with the Corvus container, and Corvus becomes the DuckDNS writer. That's a deliberate later step, not the current setup.
+Corvus gets Let's Encrypt certificates for the `*.duckdns.org` family through
+its **built-in DuckDNS DNS-01 provider** (`dns_duckdns_token`, the same account
+token the hourly A-record updater uses). DNS-01 needs **no inbound port**:
+Corvus writes the `_acme-challenge` TXT record through the DuckDNS API, Let's
+Encrypt validates it at the public name servers, and the cert lands in the data
+dir. That makes it the right challenge here — it works while the router
+forwards nothing (LAN-only phase) and for names not yet reachable from the
+internet. The A-record updater never sends `clear=true`, and the TXT and A
+parameters are independent, so updater and cert issuance never fight.
+
+DuckDNS quirk (from its API spec): a TXT record set on a name applies to that
+name **and all its sub-subdomains** — so registering the family once covers
+every per-service subdomain (`hermes.rasphermes.duckdns.org` etc.) added later.
+DuckDNS has no wildcards; each registered name gets its own certificate.
+
+**One-time prerequisite — an API token** (tokens can only be created in the
+console, never by a token):
+
+1. Sign in: `https://rasphermes.home:9443`
+2. Settings → **API tokens** → create one (role: **operator** suffices)
+3. `ansible-vault edit group_vars/all/corvus.yml.vault` → set
+   `CORVUS_API_TOKEN: cvs_...` (the file is gitignored like the DuckDNS one)
+
+Then `mise run play:corvus-https`: it verifies the token, saves the DuckDNS DNS
+credential (create-if-absent; the stored secret is never readable again — to
+rotate, use the console's *Replace secret* or delete and re-run), orders the
+certificate for `corvus_https_domains` (DNS-01; contact email is a GitHub
+noreply address — LE rejects contact domains that aren't a public suffix, so
+LAN-only addresses like `@rasphermes.home` fail account registration with
+`invalidContact`), and polls until Let's Encrypt has validated.
+Adding a per-service subdomain later = append it to `corvus_https_domains` and
+re-run.
+
+External visitors additionally need the router to forward TCP 443 → rasphermes
+(the DuckDNS A record already points at the public IP). Until then, access is
+LAN-only.
 
 ## How to add a proxy host (the actual work)
 
