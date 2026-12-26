@@ -151,6 +151,38 @@ ansible-playbook playbooks/01-duckdns.yml playbooks/02-corvus.yml
   absent (skipped when already set up).
 - Task #1: guard — fails loudly if the token env file is missing.
 
+## Public access, IPv6 and router
+
+**IPv6 is the current public path**
+
+Proximus provides a public IPv6 prefix. The Pi has a stable global IPv6 address, e.g. `2a02:a03f:64a1:4a00:e65f:1ff:fec4:b852`. IPv6 is end-to-end, no NAT, so inbound from the internet works without any port-forward.
+
+The DuckDNS updater was extended to publish an AAAA record for `rasphermes.duckdns.org`. `scripts/duckdns_update.sh` now detects the public IPv6 via `curl -6` and pushes it with the `ipv6=` parameter. DuckDNS accepts manual IPv6 updates even though it cannot auto-detect IPv6. Once the AAAA is live, `*.rasphermes.duckdns.org` resolves over IPv6 and Corvus proxy hosts are reachable from mobile/cellular without any router changes.
+
+Local access caveat: browsers on the LAN resolve both A and AAAA. The A record points to `109.128.133.119`, which is behind a double NAT:
+```
+Internet → Proximus modem 10.24.1.38 → TP-Link 192.168.1.1 → Pi 192.168.1.100
+```
+IPv4 hairpin does not work, so local clients time out on the A record. The fix is split-horizon DNS: make Pi-hole resolve `*.rasphermes.duckdns.org` to `192.168.1.100` for LAN clients. Public access continues over IPv6.
+
+**Router / Proximus notes**
+
+* TP-Link at 192.168.1.1 is the LAN router. The IPv4 portmap that was created:
+  * Service: None
+  * Protocol: TCP-UDP
+  * External Port Start/End: 443
+  * Internal Port: 443
+  * Internal Host: 192.168.1.100
+  * Remote host: Any
+  * Status: OK
+* DMZ was enabled on the TP-Link pointing at rasphermes `e4:5f:01:c4:b8:52`. DMZ only affects traffic that reaches the TP-Link; it does not bypass the Proximus modem.
+* The Proximus modem is upstream at 10.24.1.38. Inbound IPv4 never reaches the TP-Link because the modem has no port-forward/DMZ to the TP-Link’s WAN IP on `10.24.1.0/24`. That is why IPv4 public access is not possible without a change on the Proximus box or bridge mode.
+* Firewall level on TP-Link is Medium. Medium permits traffic authorized by port-forwarding/DMZ. Lowering to Low was tested and did not help, confirming the block is upstream.
+
+If IPv4 public access is required later, options are:
+* Ask Proximus for a public IPv4 / bridge mode, then port-forward 443 on the Proximus modem to the TP-Link WAN IP.
+* Keep IPv6 as the public path and use split-horizon DNS for local names.
+
 ## Re-running / upgrading
 
 ```bash
