@@ -40,23 +40,48 @@ if [[ -z "$IP" || "$IP" == "0.0.0.0" ]]; then
   exit 1
 fi
 
+# --- detect public IPv6 -------------------------------------------------------
+# IPv6 is optional but enables public access without IPv4 port forwards.
+IPV6="$(curl -6 -s --max-time 8 http://ipecho.net/plain || true)"
+IPV6_STATE_FILE="${STATE_FILE}.v6"
+
 # --- skip when nothing changed (unless forced) --------------------------------
+IP_CHANGED=0
 if [[ -f "$STATE_FILE" ]]; then
   PREV="$(cat "$STATE_FILE")"
-  if [[ "$PREV" == "$IP" && "${DUCKDNS_FORCE:-0}" != "1" ]]; then
-    log "IP unchanged ($IP) for ${DUCKDNS_SUBDOMAIN} — skipping"
-    exit 0
+  if [[ "$PREV" != "$IP" || "${DUCKDNS_FORCE:-0}" == "1" ]]; then
+    IP_CHANGED=1
   fi
+else
+  IP_CHANGED=1
+fi
+
+IPV6_CHANGED=0
+if [[ -n "$IPV6" ]]; then
+  if [[ ! -f "$IPV6_STATE_FILE" ]] || [[ "$(cat "$IPV6_STATE_FILE")" != "$IPV6" ]] || [[ "${DUCKDNS_FORCE:-0}" == "1" ]]; then
+    IPV6_CHANGED=1
+  fi
+fi
+
+if [[ "$IP_CHANGED" -eq 0 && "$IPV6_CHANGED" -eq 0 ]]; then
+  log "IP unchanged ($IP) and IPv6 unchanged ($IPV6) for ${DUCKDNS_SUBDOMAIN} — skipping"
+  exit 0
 fi
 
 # --- push the new IP to DuckDNS ----------------------------------------------
 # Endpoint = DuckDNS's documented update URL (from duckdns.org FAQ).
-# params: domains=<subdomain>, token=<token>, ip=<public IPv4>
+# params: domains=<subdomain>, token=<token>, ip=<public IPv4> [ipv6=<public IPv6>]
 # NOTE: use a bare & (not \&) — inside double quotes bash keeps the backslash
 # literally, which corrupts the query string.
-DUCKDNS_URL="https://www.duckdns.org/update?domains=${DUCKDNS_SUBDOMAIN}&token=${DUCKDNS_TOKEN}&ip="
+DUCKDNS_URL="https://www.duckdns.org/update?domains=${DUCKDNS_SUBDOMAIN}&token=${DUCKDNS_TOKEN}"
+if [[ -n "$IPV6" && "$IPV6_CHANGED" -eq 1 ]]; then
+  DUCKDNS_URL="${DUCKDNS_URL}&ipv6=${IPV6}"
+fi
+if [[ "$IP_CHANGED" -eq 1 ]]; then
+  DUCKDNS_URL="${DUCKDNS_URL}&ip=${IP}"
+fi
 # The /update endpoint answers with the plain text "OK" on success (not JSON).
-RESP="$(curl -4 -s --max-time 10 "${DUCKDNS_URL}${IP}")"
+RESP="$(curl -4 -s --max-time 10 "${DUCKDNS_URL}")"
 
 if [[ "$RESP" == "OK" ]]; then
   printf '%s\n' "$IP" > "$STATE_FILE"
